@@ -1,10 +1,11 @@
-﻿# Larp Launcher (grafico): detecta o hardware (NVIDIA/AMD), sugere a configuração, deixa ajustar o launcher e o menu F10 do jogo, e abre o jogo.
-# Abra pelo JOGAR.cmd.   Teste: -Screenshot <arquivo.png> [-ShotScreen folder|main] [-ShotTab rec|manual|check] [-ShotSub basic|img|adv] [-ShotPal vice|azul|menta] [-ShotTheme dark|light] [-FakeGpu amd8|amd12|nv16|nv12]
+﻿# Tommy Laucher (grafico): detecta o hardware (NVIDIA/AMD), sugere a configuração, deixa ajustar o launcher e o menu F10 do jogo, e abre o jogo.
+# Abra pelo JOGAR.cmd.   Teste: -Screenshot <arquivo.png> [-ShotScreen folder|main] [-ShotTab rec|manual|check] [-ShotSub basic|img|adv] [-ShotPal tommy|azul|menta] [-ShotTheme dark|light] [-FakeGpu amd8|amd12|nv16|nv12]
 param([string]$Screenshot, [string]$ShotScreen, [string]$ShotTab, [string]$ShotSub, [string]$ShotPal, [string]$ShotTheme, [string]$FakeGpu)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);'
+Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags); [DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);'
 [void][W.D]::SetProcessDPIAware()
+try { [void][W.D]::SetCurrentProcessExplicitAppUserModelID('TommyVice.TommyLaucher') } catch {}
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $cs = @'
 using System;
@@ -138,7 +139,15 @@ public class LxBg : Panel
     public Color ColTop = Color.Black, ColBottom = Color.Black;
     public bool Vice = false;
     public int SunAlpha = 100;
+    public Color Sun1 = Color.FromArgb(255, 209, 102), Sun2 = Color.FromArgb(255, 95, 162), Sun3 = Color.FromArgb(122, 61, 255), GridCol = Color.FromArgb(255, 61, 154);
     public int Cx = -1;
+    public bool Print = false;
+    public Color Print1 = Color.Aqua, Print2 = Color.White, Print3 = Color.Green;
+    public int PrintAlpha = 40;
+    public float PrintScale = 1f;
+    public int SunRad = 118, HorizonOff = 70;
+    public bool BigPalms = false;
+    public Color PalmCol = Color.Black;
     public LxBg()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -149,34 +158,119 @@ public class LxBg : Panel
         var r = ClientRectangle;
         if (r.Width <= 0 || r.Height <= 0) return;
         using (var b = new LinearGradientBrush(r, ColTop, ColBottom, 90f)) g.FillRectangle(b, r);
+        if (Print) DrawPrint(g, r);
         if (Vice) DrawSun(g, r);
+        if (BigPalms) DrawBigPalms(g, r);
+    }
+    void DrawBigPalms(Graphics g, Rectangle r)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int sv = PrintAlpha; PrintAlpha = 220;
+        int hz = r.Height - HorizonOff;
+        Palm(g, r.Width * 0.16f, hz + 46, r.Height * 0.62f, PalmCol);
+        Palm(g, r.Width * 0.86f, hz + 50, r.Height * 0.50f, PalmCol);
+        Palm(g, r.Width * 0.60f, hz + 40, r.Height * 0.28f, PalmCol);
+        PrintAlpha = sv;
     }
     protected override void OnPaint(PaintEventArgs e) { }
-    void DrawSun(Graphics g, Rectangle r)
+    void DrawPrint(Graphics g, Rectangle r)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.ScaleTransform(PrintScale, PrintScale);
+        int tw = 190, th = 150;
+        float rw = r.Width / PrintScale, rh = r.Height / PrintScale;
+        for (int row = -1; row * th < rh + th; row++)
+        {
+            for (int col = -1; col * tw < rw + tw; col++)
+            {
+                float ox = col * tw + (((row & 1) != 0) ? tw / 2 : 0), oy = row * th;
+                Leaf(g, ox + 46, oy + 44, 70, -40, Print1);
+                Leaf(g, ox + 128, oy + 104, 60, 135, Print3);
+                Palm(g, ox + 96, oy + 146, 74, Print3);
+                Palm(g, ox + 20, oy + 70, 40, Print1);
+                Flower(g, ox + 134, oy + 36, 21, Print2);
+                Flower(g, ox + 52, oy + 112, 16, Print1);
+            }
+        }
+        g.ResetTransform();
+    }
+    void Palm(Graphics g, float bx, float by, float h, Color c)
+    {
+        float tx = bx + h * 0.10f, ty = by - h;
+        Color col = Color.FromArgb(Math.Min(255, PrintAlpha + 35), c);
+        using (var pen = new Pen(col, Math.Max(2f, h * 0.075f)))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            g.DrawBezier(pen, bx, by, bx - h * 0.07f, by - h * 0.4f, bx + h * 0.18f, by - h * 0.72f, tx, ty);
+        }
+        float L = h * 0.66f;
+        float[] ang = { -172, -142, -110, -75, -40, -8, 20, 160 };
+        using (var br = new SolidBrush(col))
+        {
+            foreach (float a in ang)
+            {
+                float rad = a * (float)Math.PI / 180f, dx = (float)Math.Cos(rad), dy = (float)Math.Sin(rad);
+                float len = L * (Math.Abs(dy) > 0.9f ? 0.95f : 1f);
+                float px = tx + dx * len, py = ty + dy * len + 0.30f * len * Math.Abs(dx);
+                using (var p = new GraphicsPath())
+                {
+                    p.AddBezier(tx, ty, tx + dx * len * 0.45f, ty + dy * len * 0.45f - 0.30f * len, tx + dx * len * 0.85f, ty + dy * len * 0.85f - 0.18f * len, px, py);
+                    p.AddBezier(px, py, tx + dx * len * 0.78f, ty + dy * len * 0.78f + 0.04f * len, tx + dx * len * 0.5f, ty + dy * len * 0.5f - 0.02f * len, tx, ty);
+                    g.FillPath(br, p);
+                }
+            }
+            g.FillEllipse(br, tx - h * 0.05f, ty - h * 0.02f, h * 0.10f, h * 0.10f);
+        }
+    }    void Leaf(Graphics g, float cx, float cy, float len, float ang, Color c)
+    {
+        var st = g.Save();
+        g.TranslateTransform(cx, cy); g.RotateTransform(ang);
+        using (var p = new GraphicsPath())
+        {
+            p.AddBezier(-len / 2, 0, -len / 4, -len / 3, len / 4, -len / 3, len / 2, 0);
+            p.AddBezier(len / 2, 0, len / 4, len / 3, -len / 4, len / 3, -len / 2, 0);
+            using (var b = new SolidBrush(Color.FromArgb(PrintAlpha, c))) g.FillPath(b, p);
+            using (var pen = new Pen(Color.FromArgb(Math.Min(255, PrintAlpha + 30), Print2), 1.2f)) g.DrawLine(pen, -len / 2, 0, len / 2, 0);
+        }
+        g.Restore(st);
+    }
+    void Flower(Graphics g, float cx, float cy, float r, Color c)
+    {
+        using (var b = new SolidBrush(Color.FromArgb(PrintAlpha, c)))
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                var st = g.Save();
+                g.TranslateTransform(cx, cy); g.RotateTransform(i * 72);
+                g.FillEllipse(b, -r * 0.32f, -r, r * 0.64f, r);
+                g.Restore(st);
+            }
+        }
+        using (var b2 = new SolidBrush(Color.FromArgb(Math.Min(255, PrintAlpha + 60), Print3))) g.FillEllipse(b2, cx - r * 0.17f, cy - r * 0.17f, r * 0.34f, r * 0.34f);
+    }    void DrawSun(Graphics g, Rectangle r)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int cx = Cx >= 0 ? Cx : r.Width / 2;
-        int horizon = r.Height - 70;
-        int rad = 118;
+        int horizon = r.Height - HorizonOff;
+        int rad = SunRad;
         int cy = horizon - 20;
         var sunRect = new Rectangle(cx - rad, cy - rad, rad * 2, rad * 2);
         var state = g.Save();
         g.SetClip(new Rectangle(0, 0, r.Width, horizon));
-        using (var lb = new LinearGradientBrush(sunRect, Color.FromArgb(SunAlpha, 255, 209, 102), Color.FromArgb(SunAlpha, 122, 61, 255), 90f))
+        using (var lb = new LinearGradientBrush(sunRect, Color.FromArgb(SunAlpha, Sun1), Color.FromArgb(SunAlpha, Sun3), 90f))
         {
             var cb = new ColorBlend(3);
-            cb.Colors = new Color[] { Color.FromArgb(SunAlpha, 255, 209, 102), Color.FromArgb(SunAlpha, 255, 95, 162), Color.FromArgb(SunAlpha, 122, 61, 255) };
+            cb.Colors = new Color[] { Color.FromArgb(SunAlpha, Sun1), Color.FromArgb(SunAlpha, Sun2), Color.FromArgb(SunAlpha, Sun3) };
             cb.Positions = new float[] { 0f, 0.55f, 1f };
             lb.InterpolationColors = cb;
             g.FillEllipse(lb, sunRect);
-        }
-        using (var sb = new SolidBrush(ColBottom))
+        }        using (var sb = new SolidBrush(ColBottom))
         {
             int y = cy + 10, h = 3;
             while (y < horizon) { g.FillRectangle(sb, cx - rad - 2, y, rad * 2 + 4, h); y += h + 7; h += 2; }
         }
         g.Restore(state);
-        using (var pen = new Pen(Color.FromArgb(Math.Min(255, SunAlpha + 60), 255, 61, 154), 1.2f))
+        using (var pen = new Pen(Color.FromArgb(Math.Min(255, SunAlpha + 60), GridCol), 1.2f))
         {
             int[] hy = new int[] { 0, 12, 27, 45, 66 };
             foreach (int d in hy) { int yy = horizon + d; if (yy < r.Height) g.DrawLine(pen, 0, yy, r.Width, yy); }
@@ -243,8 +337,33 @@ Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefiniti
 
 $lxDir = Split-Path -Parent $MyInvocation.MyCommand.Path   # pasta do launcher (launcher.json, backups)
 $here = $lxDir                                              # pasta do Larp (options.ini, bin, data, cache...)
+$script:SelfPath = $MyInvocation.MyCommand.Path
 $ldf = Join-Path $lxDir 'larp-dir.txt'
 if (Test-Path $ldf) { $here = (Get-Content $ldf -TotalCount 1).Trim().TrimStart([char]0xFEFF) } elseif (-not (Test-Path (Join-Path $lxDir 'bin\larp.exe'))) { $here = Join-Path (Split-Path -Parent $lxDir) 'LARP-AMD' }
+
+# ======================= Builds cadastradas (builds.json) =======================
+# Cada build = nome + link dos releases (GitHub) + pasta de instalação (+ log opcional).
+$script:BuildsPath = Join-Path $lxDir 'builds.json'
+function Read-GameOf($d) { $f = Join-Path $d 'game-dir.txt'; if (Test-Path $f) { (Get-Content $f -TotalCount 1).Trim().TrimStart([char]0xFEFF) } else { '' } }
+function Read-Builds {
+    $def = @{ Active = 'principal'; Items = @(@{ id = 'principal'; name = 'Larp principal'; dir = $here; url = 'https://github.com/larpcity/larp/releases'; log = ''; game = (Read-GameOf $here) }) }
+    if (-not (Test-Path $script:BuildsPath)) { return $def }
+    try {
+        $j = Get-Content $script:BuildsPath -Raw | ConvertFrom-Json
+        $items = @()
+        foreach ($b in @($j.items)) { if ($b.id -and $b.dir) { $items += @{ id = [string]$b.id; name = [string]$b.name; dir = [string]$b.dir; url = [string]$b.url; log = [string]$b.log; game = $(if ($b.game) { [string]$b.game } else { Read-GameOf ([string]$b.dir) }) } } }
+        if ($items.Count -eq 0) { return $def }
+        $act = [string]$j.active; if (-not ($items | Where-Object { $_.id -eq $act })) { $act = $items[0].id }
+        return @{ Active = $act; Items = $items }
+    } catch { return $def }
+}
+function Write-Builds {
+    $o = @{ active = $script:Builds.Active; items = @($script:Builds.Items | ForEach-Object { @{ id = $_.id; name = $_.name; dir = $_.dir; url = $_.url; log = $_.log; game = $_.game } }) }
+    ConvertTo-Json -InputObject $o -Depth 5 | Set-Content -Encoding UTF8 $script:BuildsPath
+}
+function Get-ActiveBuild { $script:Builds.Items | Where-Object { $_.id -eq $script:Builds.Active } | Select-Object -First 1 }
+$script:Builds = Read-Builds
+$ab = Get-ActiveBuild; if ($ab -and $ab.dir) { $here = $ab.dir }
 $iniPath = Join-Path $here 'options.ini'
 $cfgPath = Join-Path $lxDir 'launcher.json'
 $gameFile = Join-Path $here 'game-dir.txt'
@@ -253,15 +372,9 @@ function Col($hex) { [Drawing.ColorTranslator]::FromHtml($hex) }
 
 # ======================= Paletas =======================
 $PAL = [ordered]@{
-    vice  = @{ label = 'Vice City (retro)'; sw1 = '#ff3d9a'; sw2 = '#00e5ff'
-        dark  = @{ win = '#1b0a2e'; win2 = '#2c0f4a'; side = '#150826'; card = '#261240'; bd = '#3d2161'; bd2 = '#5a2f8c'; ctl = '#2c1550'; tx = '#fff3fb'; tx2 = '#c9a8e6'; acc = '#ff3d9a'; accfg = '#1b0a2e'; hover = '#3a1c64'; ok = '#4ade80'; warn = '#ffd166'; s1 = '#ff3d9a'; s2 = '#ff9a3d'; s3 = '#7a3dff'; s4 = '#00e5ff' }
-        light = @{ win = '#fff4ec'; win2 = '#ffdcec'; side = '#ffe6d8'; card = '#ffffff'; bd = '#f2c3d6'; bd2 = '#e39ab9'; ctl = '#ffffff'; tx = '#3b1246'; tx2 = '#7a4a7d'; acc = '#e4007c'; accfg = '#ffffff'; hover = '#ffd9e8'; ok = '#0f7a4f'; warn = '#a85a00'; s1 = '#e4007c'; s2 = '#ff8a3d'; s3 = '#7a3dff'; s4 = '#00a6b8' } }
-    azul  = @{ label = 'Clean - Azul'; sw1 = '#2f7bff'; sw2 = ''
-        dark  = @{ win = '#11141b'; win2 = '#11141b'; side = '#0d1016'; card = '#171b24'; bd = '#262c38'; bd2 = '#2d3442'; ctl = '#1a1f2a'; tx = '#e8ecf3'; tx2 = '#9aa5b6'; acc = '#5b9dff'; accfg = '#0a0d12'; hover = '#1f2531'; ok = '#4ade80'; warn = '#fbbf24'; s1 = '#5b9dff'; s2 = ''; s3 = ''; s4 = '' }
-        light = @{ win = '#f7f8fa'; win2 = '#f7f8fa'; side = '#eef1f5'; card = '#ffffff'; bd = '#dde2ea'; bd2 = '#c3cbd8'; ctl = '#ffffff'; tx = '#151a24'; tx2 = '#556070'; acc = '#1f6feb'; accfg = '#ffffff'; hover = '#e4e9f1'; ok = '#15803d'; warn = '#a85a00'; s1 = '#1f6feb'; s2 = ''; s3 = ''; s4 = '' } }
-    menta = @{ label = 'Clean - Menta'; sw1 = '#12b886'; sw2 = ''
-        dark  = @{ win = '#0e1714'; win2 = '#0e1714'; side = '#0a120f'; card = '#142019'; bd = '#20332b'; bd2 = '#2c4a3d'; ctl = '#182a22'; tx = '#e6f2ee'; tx2 = '#97b0a5'; acc = '#2dd4a0'; accfg = '#06130f'; hover = '#1b2e25'; ok = '#4ade80'; warn = '#fbbf24'; s1 = '#2dd4a0'; s2 = ''; s3 = ''; s4 = '' }
-        light = @{ win = '#f6faf8'; win2 = '#f6faf8'; side = '#ecf4f0'; card = '#ffffff'; bd = '#d3e3dc'; bd2 = '#b4cdc2'; ctl = '#ffffff'; tx = '#10201a'; tx2 = '#4b6157'; acc = '#0a7a5a'; accfg = '#ffffff'; hover = '#e0eee8'; ok = '#15803d'; warn = '#a85a00'; s1 = '#0a7a5a'; s2 = ''; s3 = ''; s4 = '' } }
+    tommy = @{ label = 'Tommy (Vice City)'; sw1 = '#ff4fa3'; sw2 = '#19e0c4'
+        dark  = @{ win = '#07213a'; win2 = '#0b4a57'; side = '#051a2e'; card = '#0d3348'; bd = '#1b5a73'; bd2 = '#2a7a94'; ctl = '#0f3d52'; tx = '#fff6ee'; tx2 = '#9fdcd6'; acc = '#ff4fa3'; accfg = '#2a0418'; hover = '#14506a'; ok = '#5df2d6'; warn = '#ffd166'; s1 = '#ff4fa3'; s2 = '#ff9f45'; s3 = '#ffd166'; s4 = '#19e0c4'; sun1 = '#ffd166'; sun2 = '#ff4fa3'; sun3 = '#7a3dff'; grid = '#ff4fa3'; print1 = '#ff6fb5'; print2 = '#ffd166'; print3 = '#19e0c4'; hdr1 = '#0b7f8a'; hdr2 = '#19c9b4' }
+        light = @{ win = '#fff8f2'; win2 = '#ffe1ee'; side = '#ffeaf3'; card = '#ffffff'; bd = '#f6c6dc'; bd2 = '#e89bbd'; ctl = '#ffffff'; tx = '#3a0f2a'; tx2 = '#8a4a6a'; acc = '#d6246e'; accfg = '#ffffff'; hover = '#ffd3e6'; ok = '#0a8f6a'; warn = '#a05a00'; s1 = '#ff4fa3'; s2 = '#ff9f45'; s3 = '#ffd166'; s4 = '#19b8a6'; sun1 = '#ffd166'; sun2 = '#ff4fa3'; sun3 = '#7a3dff'; grid = '#d6246e'; print1 = '#ff8cc0'; print2 = '#ff9f45'; print3 = '#19b8a6'; hdr1 = '#19b8a6'; hdr2 = '#7fe9d9' } }
 }
 
 # ======================= Hardware =======================
@@ -349,7 +462,7 @@ function Write-Options($fps, $budget, $fg) {
     [IO.File]::WriteAllText($iniPath, $txt, (New-Object Text.UTF8Encoding $false))
 }
 function Read-Cfg {
-    $c = @{ pal = 'vice'; theme = 'dark'; mode = $null; backup = $true; nvApplied = $null; hdr = 'off' }
+    $c = @{ pal = 'tommy'; theme = 'dark'; mode = $null; backup = $true; nvApplied = $null; hdr = 'off' }
     if (Test-Path $cfgPath) {
         try { $j = Get-Content $cfgPath -Raw | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $c[$p.Name] = $p.Value } } catch {}
     }
@@ -488,6 +601,29 @@ function Get-PadInfo {
 }
 # ======================= Verificações =======================
 function Get-GameDir { if (Test-Path $gameFile) { (Get-Content $gameFile -TotalCount 1).Trim().TrimStart([char]0xFEFF) } else { '' } }
+function Get-PlayLog { $b = Get-ActiveBuild; if ($b -and $b.log) { if ([IO.Path]::IsPathRooted($b.log)) { return $b.log } else { return (Join-Path $here $b.log) } }; (Join-Path $here 'logs\play.log') }
+function Get-PlayLogErr { (Get-PlayLog) + '.err' }
+function Get-RepoFromUrl($u) {
+    if ("$u" -match 'github\.com[/:]+([^/\s]+)/([^/\s#?]+)') { return ($Matches[1] + '/' + ($Matches[2] -replace '\.git$', '')) }
+    $null
+}
+# Descobre o tipo da build pela propria pasta (BUILD.txt, bin\fsr, bin\dlss).
+function Get-BuildInfo($dir) {
+    $i = [ordered]@{ Exists = $false; Kind = 'Outro'; Title = ''; Version = ''; Channel = ''; Branch = ''; Pack = ''; Desc = 'Pasta sem larp.exe' }
+    if (-not $dir -or -not (Test-Path (Join-Path $dir 'bin\larp.exe'))) { return [pscustomobject]$i }
+    $i.Exists = $true
+    $bt = Join-Path $dir 'BUILD.txt'
+    $first = ''; if (Test-Path $bt) { $first = [string](Get-Content $bt -TotalCount 1) ; $m = Select-String -Path $bt -Pattern '^Branch:\s*(\S+)' | Select-Object -First 1; if ($m) { $i.Branch = $m.Matches[0].Groups[1].Value } }
+    $i.Title = $first.Trim().TrimStart([char]0xFEFF)
+    $v = Parse-Ver $first; if ($v) { $i.Version = $v.Text }
+    $hasFsr = Test-Path (Join-Path $dir 'bin\fsr'); $hasDlss = Test-Path (Join-Path $dir 'bin\dlss')
+    if ($first -match '\bAMD\b|-amd') { $i.Kind = 'AMD' } elseif ($first -match 'NVIDIA|\bRTX\b') { $i.Kind = 'NVIDIA' } elseif ($hasDlss) { $i.Kind = 'NVIDIA' } elseif ($hasFsr) { $i.Kind = 'AMD' }
+    $i.Channel = if ($first -match '\[Test\]|rc\.\d+') { 'teste (release candidate)' } else { 'estável' }
+    $i.Pack = if ($hasFsr -or $hasDlss) { 'instalação FULL (com ' + $(if ($i.Kind -eq 'NVIDIA') { 'DLSS' } else { 'FSR' }) + ')' } else { '' }
+    $os = if ($first -match 'Windows') { 'Windows' } else { 'Windows' }
+    $i.Desc = "LarpCity $os $($i.Kind)" + $(if ($i.Version) { " $($i.Version)" } else { '' })
+    [pscustomobject]$i
+}
 function Test-GameDir($d) {
     $r = New-Object Collections.ArrayList
     if (-not $d -or -not (Test-Path $d)) { return @([pscustomobject]@{ L = 'err'; T = 'Pasta não encontrada.' }) }
@@ -523,7 +659,7 @@ function Get-Checks {
         if ($isPs) {
             if (Test-Path (Join-Path $here 'bin\SDL3.dll')) { add 'ok' ('Controle PlayStation encontrado (' + ($pad.Names -join ', ') + ') e SDL3.dll presente') }
             else { add 'warn' ('Controle PlayStation encontrado (' + ($pad.Names -join ', ') + '), mas falta o SDL3.dll em bin\ para o Larp reconhecer DualShock/DualSense') }
-        } else { add 'warn' ('Controle encontrado (' + ($pad.Names -join ', ') + '), mas não aparece como XInput: ligue-o no modo XInput (Xbox), pelo receptor 2.4G ou cabo USB') }
+        } else { add 'warn' ('Controle encontrado (' + ($pad.Names -join ', ') + ') fora do XInput: use o modo Xbox ou instale o SDL3 (botão acima)') }
     }
     else { add 'info' 'Nenhum controle detectado (teclado e mouse funcionam normalmente)' }
     if ($hw.Vendor -in 'AMD', 'NVIDIA') { add 'ok' "GPU $($hw.Vendor) detectada ($($hw.VramGB) GB de VRAM)" } else { add 'warn' "GPU não reconhecida: $($hw.Gpu)" }
@@ -546,13 +682,23 @@ function Get-Checks {
         $gb = [math]::Round((Get-ChildItem $cache -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB, 2)
         if ($gb -lt 0.3) { add 'warn' "Cache de shaders pequeno ($gb GB): a 1a abertura demora (30-60 min)" } else { add 'ok' "Cache de shaders: $gb GB" }
     } else { add 'warn' 'Sem cache: a 1a abertura constrói os shaders (30-60 min)' }
-    $log = Join-Path $here 'logs\play.log'
+    $log = Get-PlayLog
     if (Test-Path $log) {
         $t = Get-Content $log -Raw
         if ([regex]::IsMatch($t, '(?i:0x887A0005|device (lost|removed)|out of memory|panicked)|\sERROR\s')) { add 'warn' 'Última sessão registrou erros (veja logs\play.log)' } else { add 'ok' 'Última sessão sem crash no log' }
+        $pc = [regex]::Matches($t, 'host pads: connected: ([^\r\n]{1,90})') | Select-Object -Last 1
+        if ($pc) { add 'ok' ('Larp reconheceu controle na última sessão: ' + $pc.Groups[1].Value.Trim()) }
+        elseif ($t -match 'host pads: SDL did not open a pad') { add 'warn' 'Na última sessão o SDL não conseguiu abrir o controle (veja logs\play.log)' }
+        $ps2 = [regex]::Matches($t, 'picked the button style controls="([^"]*)" style="([^"]*)"') | Select-Object -Last 1
+        if ($ps2) { add 'info' ('Ícones de botão na última sessão: ' + $ps2.Groups[2].Value + ' (modo ' + $ps2.Groups[1].Value + ')') }
         $f = [regex]::Matches($t, 'in the world ([\d\.]+) fps') | Select-Object -Last 1
         if ($f) { add 'info' ('Último fps médio no mundo: ' + $f.Groups[1].Value) }
     }
+    add 'info' 'Dica: atualize o driver da placa e feche navegador e outros programas pesados antes de jogar.'
+    add 'info' 'Dica: ligue o Modo de Jogo do Windows e deixe o plano de energia em Alto desempenho.'
+    add 'info' 'Dica: o 2b-Optional-Defender-Exclusion-RunAsAdmin.bat (na pasta do Larp) cria uma exclusão do Defender; pode reduzir travadas.'
+    add 'info' 'Dica: se o fps cair depois de uma hora, feche e abra o jogo de novo (problema conhecido da versão de teste).'
+    if ($hw.VramGB -le 8.5) { add 'info' 'Dica: com 8 GB de VRAM ou menos, use o preset Desempenho e acompanhe a VRAM no painel F9.' }
     $L
 }
 
@@ -562,7 +708,8 @@ $script:Cfg = Read-Cfg
 $firstRun = -not (Test-Path $cfgPath)
 if ($ShotPal) { $script:Cfg.pal = $ShotPal }
 if ($ShotTheme) { $script:Cfg.theme = $ShotTheme }
-if (-not $PAL.Contains($script:Cfg.pal)) { $script:Cfg.pal = 'vice' }
+if ($script:Cfg.pal -eq 'vice') { $script:Cfg.pal = 'tommy' }
+if (-not $PAL.Contains($script:Cfg.pal)) { $script:Cfg.pal = 'tommy' }
 if ($script:Cfg.theme -notin 'dark', 'light') { $script:Cfg.theme = 'dark' }
 $script:HW = Get-Hardware
 $script:Rec = Get-Recommendation $script:HW
@@ -571,7 +718,7 @@ $opt = Read-Options
 $S = @{ mode = $(if ($script:Cfg.mode) { $script:Cfg.mode } else { $script:Rec.Mode }); fps = [int]$opt.frame_rate; bdef = ($opt.stream_budget -notmatch '^\d+$')
     budget = $(if ($opt.stream_budget -match '^\d+$') { [int]$opt.stream_budget } else { $script:Rec.Budget }); fg = $opt.fsr_fg_version
     nvmb = $(if ($script:Cfg.nvApplied) { [int]$script:Cfg.nvApplied } else { $script:Rec.NvMb }); prof = $(if ($null -ne $script:Cfg.prof) { [int]$script:Cfg.prof } else { $script:Rec.Prof })
-    ptarget = $(if ($script:Cfg.perfTarget) { [int]$script:Cfg.perfTarget } elseif ($script:Rec.Fps -lt 60) { 40 } else { 60 }); plow = $(if ($script:Cfg.perfLow) { [int]$script:Cfg.perfLow } elseif ($script:Rec.Fps -lt 60) { 30 } else { 40 }); f10 = @{}; backup = [bool]$script:Cfg.backup; tab = 'rec'; sub = 'img' }
+    ptarget = $(if ($script:Cfg.perfTarget) { [int]$script:Cfg.perfTarget } elseif ($script:Rec.Fps -lt 60) { 40 } else { 60 }); plow = $(if ($script:Cfg.perfLow) { [int]$script:Cfg.perfLow } elseif ($script:Rec.Fps -lt 60) { 30 } else { 40 }); prompts = $(if ($script:Cfg.prompts) { [string]$script:Cfg.prompts } else { 'auto' }); f10 = @{}; backup = [bool]$script:Cfg.backup; tab = 'rec'; sub = 'img' }
 if ($S.fps -notin 30, 40, 60) { $S.fps = 60 }
 if ($script:Ini) { foreach ($e in $script:Ini.Entries) { $S.f10[$e.Key] = $e.Current } }
 $S.f10['@hdr'] = [string]$script:Cfg.hdr
@@ -648,21 +795,16 @@ function New-Seg($parent, $group, $items, $x, $y, $h = 32) {
 
 # ======================= Interface =======================
 $form = New-Object Windows.Forms.Form
-$form.Text = 'Larp Launcher'; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(1060, 700)
+$icoPath = Join-Path $lxDir 'assets\tommy-laucher.ico'
+if (Test-Path $icoPath) { try { $form.Icon = New-Object System.Drawing.Icon -ArgumentList $icoPath } catch {} }
+$form.Text = 'Tommy Laucher'; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(1060, 840)
 $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.Font = Get-Font 9 $false
 
 $strip = New-Object LxStrip; $strip.SetBounds(0, 0, 1060, 3); $form.Controls.Add($strip); Reg $strip 'strip' | Out-Null
-$head = Mk-Panel $form 0 3 1060 43 'side'
-$lblTitle = Mk-Label $head 'Larp Launcher' 14 6 400 32 'head' 13 $true
+$head = New-Object LxBg; $head.SetBounds(0, 3, 1060, 43); $form.Controls.Add($head); Reg $head 'hdr' | Out-Null
+$lblTitle = Mk-Label $head 'Tommy Laucher' 14 1 400 41 'head' 21 $true
 $lblVer = Mk-Label $head '' 14 6 10 10 'muted'; $lblVer.Visible = $false
-Mk-Label $head 'Cores' 686 12 56 20 'muted' 8.5 $true | ForEach-Object { $_.TextAlign = 'MiddleRight' }
-$px = 750
-foreach ($k in $PAL.Keys) {
-    $b = Mk-Btn $head '' $px 10 22 22 'swatch'; $b.Name = $k; $b.AccessibleName = $PAL[$k].label
-    $b.Add_Click({ param($s, $e) $script:Cfg.pal = $s.Name; Apply-Theme; if (-not $script:shot) { Write-Cfg } })
-    $px += 30
-}
-Mk-Label $head 'Tema' 846 12 44 20 'muted' 8.5 $true | ForEach-Object { $_.TextAlign = 'MiddleRight' }
+Mk-Label $head 'Tema' 846 12 44 20 'text' 8.5 $true | ForEach-Object { $_.TextAlign = 'MiddleRight' }
 $btnLight = Mk-Btn $head 'Claro' 896 9 70 25 'seg' 8.5
 $btnDark = Mk-Btn $head 'Escuro' 972 9 70 25 'seg' 8.5
 $btnLight.Add_Click({ $script:Cfg.theme = 'light'; Apply-Theme; if (-not $script:shot) { Write-Cfg } })
@@ -670,11 +812,11 @@ $btnDark.Add_Click({ $script:Cfg.theme = 'dark'; Apply-Theme; if (-not $script:s
 $btnUpd = Mk-Btn $head 'Atualização disponível' 430 9 220 25 'btnacc' 8.5; $btnUpd.Visible = $false
 $btnUpd.Add_Click({ Do-Update })
 
-$root = New-Object LxBg; $root.SetBounds(0, 46, 1060, 654); $form.Controls.Add($root); Reg $root 'bg' | Out-Null
+$root = New-Object LxBg; $root.SetBounds(0, 46, 1060, 794); $form.Controls.Add($root); Reg $root 'bg' | Out-Null
 
 # ---------- Tela 1: pasta do jogo ----------
-$scrFolder = Mk-Panel $root 0 0 1060 654 'tp'
-$fCard = Mk-Card $scrFolder 220 70 620 440 'card' $script:Reg 12
+$scrFolder = Mk-Panel $root 0 0 1060 794 'tp'
+$fCard = Mk-Card $scrFolder 220 150 620 440 'card' $script:Reg 12
 Mk-Label $fCard 'Passo 1 de 3  ·  Pasta do jogo   ›   Hardware   ›   Jogar' 28 24 564 20 'muted' 9 | Out-Null
 Mk-Label $fCard 'Onde está o seu jogo?' 28 48 564 48 'head' 22 $true | Out-Null
 Mk-Label $fCard 'Selecione a pasta que contém o game_scarlett_master.exe. Isso é pedido só na primeira vez; depois fica salvo e você pode trocar em "Alterar pasta".' 28 104 564 48 'muted' 9.5 | ForEach-Object { $_.AutoEllipsis = $false }
@@ -686,30 +828,36 @@ foreach ($i in 0..2) { $chkLbls += , @((Mk-Label $chkCard '' 14 (10 + $i * 30) 2
 $btnContinue = Mk-Btn $fCard 'Continuar' 402 340 190 46 'btnacc' 11
 
 # ---------- Tela 2: launcher ----------
-$scrMain = Mk-Panel $root 0 0 1060 654 'tp'
-$side = Mk-Panel $scrMain 0 0 210 654 'side'
-Mk-Panel $scrMain 209 0 1 654 'sep' | Out-Null
+$scrMain = Mk-Panel $root 0 0 1060 794 'tp'
+$side = Mk-Panel $scrMain 0 0 210 794 'side'
+Mk-Panel $scrMain 209 0 1 794 'sep' | Out-Null
 Mk-Label $side 'MENU' 22 16 160 16 'muted' 8 $true | Out-Null
 $navTabs = @{}
 $ni = 0
-foreach ($t in @(@('rec', 'Recomendado'), @('manual', 'Ajustes manuais'), @('opt', 'Otimizar'), @('perf', 'Desempenho'), @('check', 'Verificações'))) {
+foreach ($t in @(@('rec', 'Recomendado'), @('manual', 'Ajustes manuais'), @('perf', 'Desempenho'), @('check', 'Verificações'), @('builds', 'Ports e builds'))) {
     $b = Mk-Btn $side $t[1] 12 (44 + $ni * 48) 186 42 'nav' 10; $b.AccessibleName = $t[0]; $navTabs[$t[0]] = $b
     $b.Add_Click({ param($s, $e) Show-Tab $s.AccessibleName }); $ni++
 }
-Mk-Label $side 'PASTA DO JOGO' 16 506 178 16 'muted' 8 $true | Out-Null
-$lblPath = Mk-Label $side '' 16 524 180 56 'text' 8; $lblPath.AutoEllipsis = $false
-$btnChange = Mk-Btn $side 'Alterar pasta' 16 590 178 30 'btn' 8.5
+$art = New-Object LxBg; $art.SetBounds(0, 292, 210, 216); $side.Controls.Add($art); Reg $art 'art' | Out-Null
+Mk-Label $side 'PORT ATIVO (LARP)' 16 520 178 16 'muted' 8 $true | Out-Null
+$lblBuildName = Mk-Label $side '' 16 538 180 20 'text' 10 $true
+$lblBuildKind = Mk-Label $side '' 16 560 180 60 'muted' 8; $lblBuildKind.AutoEllipsis = $false
+Mk-Label $side 'BUILD (INSTALL)' 16 646 178 16 'muted' 8 $true | Out-Null
+$lblPath = Mk-Label $side '' 16 664 180 56 'text' 8; $lblPath.AutoEllipsis = $false
+$btnChange = Mk-Btn $side 'Alterar pasta' 16 730 178 30 'btn' 8.5
 
-$foot = Mk-Panel $scrMain 210 590 850 64 'side'
+$foot = Mk-Panel $scrMain 210 730 850 64 'side'
 Mk-Panel $foot 0 0 850 1 'sep' | Out-Null
-$chkBackup = New-Object Windows.Forms.CheckBox; $chkBackup.Text = 'Fazer backup do save antes de abrir'; $chkBackup.SetBounds(24, 20, 290, 24); $chkBackup.BackColor = [Drawing.Color]::Transparent; $chkBackup.Font = Get-Font 9 $false
+$chkBackup = New-Object Windows.Forms.CheckBox; $chkBackup.Text = 'Backup do save ao abrir'; $chkBackup.SetBounds(16, 20, 190, 24); $chkBackup.BackColor = [Drawing.Color]::Transparent; $chkBackup.Font = Get-Font 9 $false
 $foot.Controls.Add($chkBackup); Reg $chkBackup 'chk' | Out-Null
-$lblMsg = Mk-Label $foot '' 322 22 198 20 'ok' 8.5 $true
-$btnSave = Mk-Btn $foot 'Salvar' 526 11 100 42 'btn' 10
-$btnPlay = Mk-Btn $foot 'JOGAR' 636 10 190 44 'btnacc' 12
+$lblMsg = Mk-Label $foot '' 210 22 150 20 'ok' 8.5 $true
+$btnSave = Mk-Btn $foot 'Salvar' 364 11 84 42 'btn' 10
+Mk-Label $foot 'PORT A EXECUTAR' 458 6 190 14 'muted' 7.5 $true | Out-Null
+$cmbBuild = Mk-Combo $foot 458 24 196; $cmbBuild.DropDownWidth = 320; $cmbBuild.Font = Get-Font 9 $true; $cmbBuild.ItemHeight = 22
+$btnPlay = Mk-Btn $foot 'JOGAR' 664 10 162 44 'btnacc' 12
 
 # ---- aba Recomendado ----
-$pnlRec = Mk-Panel $scrMain 210 0 850 590 'tp'
+$pnlRec = Mk-Panel $scrMain 210 0 850 730 'tp'
 Mk-Label $pnlRec 'Configuração recomendada' 24 18 560 34 'head' 16 $true | Out-Null
 Mk-Label $pnlRec 'Identifica a sua placa (NVIDIA ou AMD) e sugere os valores ideais para ela.' 24 54 600 20 'muted' 9 | Out-Null
 $btnDetect = Mk-Btn $pnlRec 'Identificar hardware' 636 20 190 40 'btnacc' 9.5
@@ -732,10 +880,10 @@ $tipCard = Mk-Card $pnlRec 24 398 802 96
 $lblTip = Mk-Label $tipCard '' 16 12 560 50 'text' 9; $lblTip.AutoEllipsis = $false
 $lblRecState = Mk-Label $tipCard '' 16 68 560 20 'ok' 8.5 $true
 $btnApply = Mk-Btn $tipCard 'Aplicar recomendado' 596 28 190 38 'btn' 9
-$lblNotes = Mk-Label $pnlRec '' 24 502 802 40 'warn' 8.5 $true; $lblNotes.AutoEllipsis = $false
+$lblNotes = Mk-Label $pnlRec '' 24 708 802 20 'warn' 8.5 $true; $lblNotes.AutoEllipsis = $false
 
 # ---- aba Ajustes manuais ----
-$pnlMan = Mk-Panel $scrMain 210 0 850 590 'tp'
+$pnlMan = Mk-Panel $scrMain 210 0 850 730 'tp'
 Mk-Label $pnlMan 'Ajustes manuais' 24 18 440 34 'head' 16 $true | Out-Null
 $lblManSub = Mk-Label $pnlMan 'Começam no recomendado. "Jogo (F10)" edita as mesmas opções do menu F10 antes de você entrar no jogo.' 24 54 440 36 'muted' 9; $lblManSub.AutoEllipsis = $false
 $subBtns = @{}
@@ -745,8 +893,8 @@ foreach ($t in @(@('basic', 'Básico', 96), @('img', 'Jogo (F10)', 112), @('adv'
     $b.Add_Click({ param($s, $e) Show-Sub $s.AccessibleName }); $sx += $t[2] + 6
 }
 # Básico
-$pnlBasic = Mk-Panel $pnlMan 24 104 802 470 'tp'
-$bl = Mk-Card $pnlBasic 0 0 394 350
+$pnlBasic = Mk-Panel $pnlMan 24 104 802 610 'tp'
+$bl = Mk-Card $pnlBasic 0 0 394 440
 Mk-Label $bl 'Launcher  ·  options.ini' 16 14 360 20 'text' 9.5 $true | Out-Null
 Mk-Label $bl 'Modo de console' 16 46 132 18 'text' 9 $true | Out-Null
 $lnkMode = Mk-Link $bl 150 46 232 18
@@ -759,7 +907,10 @@ $lnkBud = Mk-Link $bl 170 192 212 18
 $numBud = New-Object Windows.Forms.NumericUpDown; $numBud.SetBounds(16, 216, 110, 26); $numBud.Minimum = 500; $numBud.Maximum = 20000; $numBud.Increment = 100; $numBud.Font = Get-Font 9.5 $false; $bl.Controls.Add($numBud); Reg $numBud 'ctl' | Out-Null
 $chkBud = New-Object Windows.Forms.CheckBox; $chkBud.Text = 'Usar o padrão do jogo (sem limite)'; $chkBud.SetBounds(140, 216, 240, 26); $chkBud.BackColor = [Drawing.Color]::Transparent; $chkBud.Font = Get-Font 8.5 $false; $bl.Controls.Add($chkBud); Reg $chkBud 'chk' | Out-Null
 Mk-Label $bl 'Limita a VRAM usada para texturas e geometria. Valor alto demais pode fechar o jogo por falta de memória; baixo demais deixa as texturas borradas.' 16 252 362 60 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false }
-$br = Mk-Card $pnlBasic 408 0 394 350
+Mk-Label $bl 'Ícones dos botões no jogo' 16 324 220 18 'text' 9 $true | Out-Null
+New-Seg $bl 'prompts' @(@('auto', 'Automático', 100), @('xbox', 'Xbox', 66), @('ps', 'PlayStation', 100), @('keys', 'Teclado', 80)) 16 348 30
+Mk-Label $bl 'Automático: usa ícones de controle quando o launcher detecta um controle conectado; sem controle, o jogo decide.' 16 384 362 34 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false }
+$br = Mk-Card $pnlBasic 408 0 394 440
 $lblVendTitle = Mk-Label $br '' 16 14 360 20 'acc' 9.5 $true
 $grpAmd = Mk-Panel $br 0 40 394 300 'tp'
 Mk-Label $grpAmd 'FSR frame generation (versão)' 16 6 190 18 'text' 9 $true | Out-Null
@@ -776,41 +927,90 @@ $lnkProf = Mk-Link $grpNv 250 142 132 18
 New-Seg $grpNv 'prof' @(@(0, 'Baixo/Médio', 112), @(1, 'Intermediário', 118), @(2, 'Alto/Ultra', 104)) 16 164
 $lblProfD = Mk-Label $grpNv '' 16 206 362 54 'muted' 8; $lblProfD.AutoEllipsis = $false
 # F10
-$pnlF10 = Mk-Panel $pnlMan 24 104 802 470 'tp'
+$pnlF10 = Mk-Panel $pnlMan 24 104 802 610 'tp'
 $lblF10Note = Mk-Label $pnlF10 '' 0 0 540 40 'muted' 8.5; $lblF10Note.AutoEllipsis = $false
 $lblFilter = Mk-Label $pnlF10 'Filtrar:' 560 8 56 20 'muted' 8.5; $lblFilter.TextAlign = 'MiddleRight'
 $txtFilter = New-Object Windows.Forms.TextBox; $txtFilter.SetBounds(622, 6, 180, 24); $txtFilter.Font = Get-Font 9 $false; $pnlF10.Controls.Add($txtFilter); Reg $txtFilter 'ctl' | Out-Null
-$pnlList = Mk-Panel $pnlF10 0 46 802 424 'win'; $pnlList.AutoScroll = $true
+$pnlList = Mk-Panel $pnlF10 0 46 802 564 'win'; $pnlList.AutoScroll = $true
 
 # ---- aba Verificações ----
-$pnlChk = Mk-Panel $scrMain 210 0 850 590 'tp'
+$pnlChk = Mk-Panel $scrMain 210 0 850 730 'tp'
 Mk-Label $pnlChk 'Verificações' 24 18 440 34 'head' 16 $true | Out-Null
 $lblChkSum = Mk-Label $pnlChk '' 24 54 700 20 'muted' 9
-$chkList = Mk-Card $pnlChk 24 90 802 480
+$btnSdl = Mk-Btn $pnlChk 'Instalar suporte a controle (SDL3)' 556 22 270 34 'btnacc' 8.5; $btnSdl.Visible = $false
+$chkList = Mk-Card $pnlChk 24 90 802 620
+
+# ---- aba Builds e fontes (configurador de importação) ----
+$script:DynB = New-Object Collections.ArrayList
+$script:DynBS = New-Object Collections.ArrayList
+$script:BSel = $null
+function Mk-Text($parent, $x, $y, $w) { $t = New-Object Windows.Forms.TextBox; $t.SetBounds($x, $y, $w, 26); $t.Font = Get-Font 9.5 $false; $parent.Controls.Add($t); Reg $t 'ctl' }
+$pnlBld = Mk-Panel $scrMain 210 0 850 730 'tp'
+Mk-Label $pnlBld 'Ports e builds' 24 18 560 34 'head' 16 $true | Out-Null
+Mk-Label $pnlBld 'PORT = onde está o Larp (larp.exe + releases). BUILD = onde o jogo está instalado (INSTALL). Escolha o par ao lado do JOGAR.' 24 54 802 20 'muted' 9 | Out-Null
+$bsList = Mk-Btn $pnlBld 'Ports cadastrados' 24 84 180 30 'seg' 9; $bsList.AccessibleName = 'list'
+$bsSrc = Mk-Btn $pnlBld 'Fontes da análise' 210 84 180 30 'seg' 9; $bsSrc.AccessibleName = 'src'
+$bsList.Add_Click({ Show-BSub 'list' }); $bsSrc.Add_Click({ Show-BSub 'src' })
+# -- sub-aba: builds cadastradas --
+$bPnlList = Mk-Panel $pnlBld 0 124 850 604 'tp'
+$bListCard = Mk-Card $bPnlList 24 0 340 600
+Mk-Label $bListCard 'Ports (Larp) + build (INSTALL)' 16 10 300 20 'acc' 9 $true | Out-Null
+$btnBNew = Mk-Btn $bListCard '+ Novo port' 12 552 316 36 'btn' 9.5
+$bForm = Mk-Card $bPnlList 376 0 450 600
+$lblBFormT = Mk-Label $bForm 'Dados da build' 16 10 300 20 'acc' 9 $true
+Mk-Label $bForm 'Nome (para escolher depois)' 16 38 400 16 'muted' 8 $true | Out-Null
+$txtBName = Mk-Text $bForm 16 56 418
+Mk-Label $bForm 'Link dos releases do port (GitHub)' 16 92 400 16 'muted' 8 $true | Out-Null
+$txtBUrl = Mk-Text $bForm 16 110 418
+Mk-Label $bForm 'Ex.: https://github.com/larpcity/larp/releases  (vazio = sem atualização)' 16 138 418 16 'muted' 7.5 | Out-Null
+Mk-Label $bForm 'Pasta do PORT (onde está o Larp: bin\larp.exe, options.ini)' 16 162 400 16 'muted' 8 $true | Out-Null
+$txtBDir = Mk-Text $bForm 16 180 332
+$btnBBrowse = Mk-Btn $bForm 'Procurar...' 354 176 80 32 'btn' 8.5
+Mk-Label $bForm 'Pasta da BUILD (onde o jogo está instalado: INSTALL)' 16 214 400 16 'muted' 8 $true | Out-Null
+$txtBGame = Mk-Text $bForm 16 232 332
+$btnBBrowseG = Mk-Btn $bForm 'Procurar...' 354 228 80 32 'btn' 8.5
+Mk-Label $bForm 'Arquivo de log do port (opcional)' 16 268 400 16 'muted' 8 $true | Out-Null
+$txtBLog = Mk-Text $bForm 16 286 418
+$bInfo = Mk-Card $bForm 16 320 418 104 'cardctl' $script:Reg 8
+$lblBiT = Mk-Label $bInfo '' 12 8 394 20 'acc' 9.5 $true
+$lblBiL = Mk-Label $bInfo '' 12 28 394 74 'text' 8; $lblBiL.AutoEllipsis = $false
+$lblBMsg = Mk-Label $bForm '' 16 428 418 38 'muted' 8.5; $lblBMsg.AutoEllipsis = $false
+$btnBSave = Mk-Btn $bForm 'Salvar' 16 470 130 36 'btn' 9.5
+$btnBTest = Mk-Btn $bForm 'Testar link' 152 470 130 36 'btn' 9.5
+$btnBDel = Mk-Btn $bForm 'Remover' 288 470 146 36 'btn' 9.5
+$btnBUse = Mk-Btn $bForm 'Usar este port' 16 516 418 40 'btnacc' 10.5
+$btnBOpen = Mk-Btn $bForm 'Abrir pasta' 16 562 140 30 'btn' 8.5
+# -- sub-aba: fontes da análise --
+$bPnlSrc = Mk-Panel $pnlBld 0 124 850 604 'tp'; $bPnlSrc.Visible = $false
+$srcHead = Mk-Card $bPnlSrc 24 0 802 78
+$lblSrcT = Mk-Label $srcHead '' 16 8 770 22 'acc' 10 $true
+$lblSrcD = Mk-Label $srcHead '' 16 32 770 42 'muted' 8.5; $lblSrcD.AutoEllipsis = $false
+$srcList = Mk-Panel $bPnlSrc 24 86 802 514 'win'; $srcList.AutoScroll = $true
 # ---- aba Otimizar ----
-$pnlOpt = Mk-Panel $scrMain 210 0 850 590 'tp'
+$pnlOpt = Mk-Panel $scrMain 210 0 850 730 'tp'
 Mk-Label $pnlOpt 'Otimizar para a sua placa' 24 18 560 34 'head' 16 $true | Out-Null
-$lblOptInfo = Mk-Label $pnlOpt '' 24 54 802 36 'muted' 9; $lblOptInfo.AutoEllipsis = $false
+$lblOptInfo = Mk-Label $pnlRec '' 24 500 802 38 'muted' 8.5; $lblOptInfo.AutoEllipsis = $false
 $script:OptCards = @{}
 $PRESETS = [ordered]@{
-    quality = @{ N = 'Qualidade'; D = 'Imagem mais nítida. Para placas com folga de desempenho.'; Note = ''
+    quality = @{ N = 'Qualidade'; D = 'Imagem mais nítida e detalhada.'; Gain = 'nitidez e detalhe'; Cost = 'fps'; Note = ''
         F10 = [ordered]@{ upscaler_mode = 'quality'; motion_blur = 'default'; texture_detail = 'default'; frame_generation = '2x' } }
-    balanced = @{ N = 'Equilibrado'; D = 'O recomendado para o seu hardware: bom visual com fps estável.'; Note = ''
+    balanced = @{ N = 'Equilibrado'; D = 'Bom visual com fps estável (o recomendado).'; Gain = 'equilíbrio imagem/fps'; Cost = 'nenhum'; Note = ''
         F10 = [ordered]@{ upscaler_mode = 'balanced'; upscaler_sharpening = '0.3'; motion_blur = 'default'; texture_detail = 'default'; frame_generation = '2x' } }
-    perf = @{ N = 'Desempenho'; D = 'Ganha fps reduzindo a resolução interna e o uso de VRAM. Indicado para placas intermediárias.'; Note = ''
+    perf = @{ N = 'Desempenho'; D = 'Mais fps usando resolução interna e VRAM menores.'; Gain = 'fps, 1% low e VRAM'; Cost = 'nitidez e textura'; Note = ''
         F10 = [ordered]@{ upscaler_mode = 'performance'; upscaler_sharpening = '0.4'; motion_blur = 'off'; texture_detail = '1 level down'; frame_generation = '2x' } }
-    max = @{ N = 'Máximo desempenho'; D = 'Para quando ainda fica abaixo de 40 fps. A imagem fica mais suave e algumas sombras e efeitos diminuem.'; Note = 'As opções de sombras, reflexos, volumétricos e partículas são "não testadas" no jogo: o efeito delas não foi confirmado.'
+    max = @{ N = 'Máximo desempenho'; D = 'Para ficar abaixo de 40 fps: bem mais fps com imagem mais suave.'; Gain = 'fps (bem mais)'; Cost = 'nitidez, sombras e efeitos'; Note = 'As opções de sombras, reflexos, volumétricos e partículas são "não testadas" no jogo: o efeito delas não foi confirmado.'
         F10 = [ordered]@{ upscaler_mode = 'ultra performance'; upscaler_sharpening = '0.5'; motion_blur = 'off'; texture_detail = '2 levels down'; frame_generation = '2x'; resolution = '1664x936'; directional_shadow_quality = 'low'; volumetrics_quality = 'low'; reflection_quality = 'low'; particle_quality = 'low' } }
 }
+$script:Tip = New-Object Windows.Forms.ToolTip; $script:Tip.AutoPopDelay = 20000; $script:Tip.InitialDelay = 300
 $ci = 0
 foreach ($k in $PRESETS.Keys) {
-    $x = 24 + ($ci % 2) * 408; $y = 98 + [math]::Floor($ci / 2) * 186
-    $cd = Mk-Card $pnlOpt $x $y 394 174
-    $t = Mk-Label $cd $PRESETS[$k].N 16 12 250 22 'text' 11 $true
-    $st = Mk-Label $cd '' 250 14 130 18 'ok' 8.5 $true; $st.TextAlign = 'MiddleRight'
-    $ds = Mk-Label $cd $PRESETS[$k].D 16 38 362 36 'muted' 8.5; $ds.AutoEllipsis = $false
-    $ch = Mk-Label $cd '' 16 76 362 58 'text' 8; $ch.AutoEllipsis = $false
-    $bt = Mk-Btn $cd 'Aplicar' 262 134 116 30 'btn' 9; $bt.AccessibleName = $k
+    $x = 24 + $ci * 204; $y = 542
+    $cd = Mk-Card $pnlRec $x $y 190 164
+    $t = Mk-Label $cd $PRESETS[$k].N 14 10 166 20 'text' 10.5 $true
+    $st = Mk-Label $cd '' 14 30 166 16 'ok' 8 $true
+    $ds = Mk-Label $cd $PRESETS[$k].D 14 48 166 46 'muted' 8; $ds.AutoEllipsis = $false
+    $ch = Mk-Label $cd '' 14 94 166 34 'text' 7.5; $ch.AutoEllipsis = $false
+    $bt = Mk-Btn $cd 'Aplicar' 14 130 162 26 'btn' 8.5; $bt.AccessibleName = $k
     $bt.Add_Click({ param($s, $e) Apply-Preset $s.AccessibleName })
     $script:OptCards[$k] = @{ Status = $st; Changes = $ch; Btn = $bt }
     $ci++
@@ -820,7 +1020,7 @@ $lblOptTips = Mk-Label $tipCard2 '' 16 10 770 82 'text' 8.5; $lblOptTips.AutoEll
 
 # ---- aba Desempenho ----
 $script:DynS = New-Object Collections.ArrayList
-$pnlPerf = Mk-Panel $scrMain 210 0 850 590 'tp'
+$pnlPerf = Mk-Panel $scrMain 210 0 850 730 'tp'
 Mk-Label $pnlPerf 'Desempenho' 24 18 210 34 'head' 16 $true | Out-Null
 $lblPerfInfo = Mk-Label $pnlPerf '' 24 54 802 20 'muted' 9
 $btnPerfRe = Mk-Btn $pnlPerf 'Analisar de novo' 676 20 150 34 'btn' 9
@@ -845,11 +1045,11 @@ Mk-Label $pnlPerf 'Média:' 244 26 54 22 'muted' 9 $true | ForEach-Object { $_.T
 New-Seg $pnlPerf 'ptarget' @(@(30, '30', 40), @(40, '40', 40), @(60, '60', 40)) 302 22 30
 Mk-Label $pnlPerf '1% low:' 442 26 58 22 'muted' 9 $true | ForEach-Object { $_.TextAlign = 'MiddleRight' }
 New-Seg $pnlPerf 'plow' @(@(24, '24', 40), @(30, '30', 40), @(40, '40', 40)) 504 22 30
-$sgCard = Mk-Card $pnlPerf 24 286 802 174
+$sgCard = Mk-Card $pnlPerf 24 286 802 250
 Mk-Label $sgCard 'Sugestões para otimizar o desempenho' 16 8 600 20 'acc' 9 $true | Out-Null
-$hsCard = Mk-Card $pnlPerf 24 472 802 108
+$hsCard = Mk-Card $pnlPerf 24 548 802 150
 Mk-Label $hsCard 'Últimas sessões' 16 6 300 18 'acc' 9 $true | Out-Null
-$lblHist = New-Object Windows.Forms.Label; $lblHist.SetBounds(16, 26, 770, 78); $lblHist.Font = New-Object Drawing.Font('Consolas', 8.5); $lblHist.BackColor = [Drawing.Color]::Transparent; $hsCard.Controls.Add($lblHist); Reg $lblHist 'text' | Out-Null
+$lblHist = New-Object Windows.Forms.Label; $lblHist.SetBounds(16, 26, 770, 114); $lblHist.Font = New-Object Drawing.Font('Consolas', 8.5); $lblHist.BackColor = [Drawing.Color]::Transparent; $hsCard.Controls.Add($lblHist); Reg $lblHist 'text' | Out-Null
 
 # ======================= Tema =======================
 function Style-Btn($b) {
@@ -876,7 +1076,9 @@ function Style-Btn($b) {
 function Apply-Role($c) {
     $t = $script:TC
     switch ($c.Tag) {
-        'bg' { $c.ColTop = $t.win; $c.ColBottom = $t.win2; $c.BackColor = $t.win; $c.Vice = ($script:isVice -and $scrFolder.Visible); $c.SunAlpha = $(if ($script:Cfg.theme -eq 'dark') { 70 } else { 90 }); $c.Invalidate() }
+        'bg' { $c.ColTop = $t.win; $c.ColBottom = $t.win2; $c.BackColor = $t.win; $c.Vice = ($script:isVice -and $scrFolder.Visible); $c.Vice = $false; $c.Print = $script:isVice; if ($t.ContainsKey('print1')) { $c.Print1 = $t.print1; $c.Print2 = $t.print2; $c.Print3 = $t.print3 }; $c.PrintAlpha = $(if ($scrFolder.Visible) { if ($script:Cfg.theme -eq 'dark') { 105 } else { 120 } } else { if ($script:Cfg.theme -eq 'dark') { 58 } else { 78 } }); $c.SunAlpha = $(if ($script:Cfg.theme -eq 'dark') { 130 } else { 150 }); $c.Invalidate() }
+        'hdr' { $c.ColTop = $t.hdr1; $c.ColBottom = $t.hdr2; $c.BackColor = $t.hdr1; $c.Print = $true; $c.PrintScale = 0.42; $c.Print1 = $t.print1; $c.Print2 = $t.print2; $c.Print3 = $t.win; $c.PrintAlpha = 170; $c.Invalidate() }
+        'art' { $c.ColTop = $t.side; $c.ColBottom = $t.side; $c.BackColor = $t.side; $c.Vice = $true; $c.SunAlpha = 255; $c.SunRad = 78; $c.HorizonOff = 58; $c.Sun1 = $t.sun1; $c.Sun2 = $t.sun2; $c.Sun3 = $t.sun3; $c.GridCol = $t.grid; $c.BigPalms = $true; $c.PalmCol = $(if ($script:Cfg.theme -eq 'dark') { $t.win } else { Col '#3a0f2a' }); $c.Invalidate() }
         'strip' { $cols = @($t.s1, $t.s2, $t.s3, $t.s4) | Where-Object { $_ -is [Drawing.Color] }; $c.Colors = [Drawing.Color[]]$cols; $c.Invalidate() }
         'side' { $c.BackColor = $t.side }
         'win' { $c.BackColor = $t.win }
@@ -908,10 +1110,10 @@ function Apply-Theme {
     $pal = $script:Cfg.pal; $th = $script:Cfg.theme
     $t = @{}
     foreach ($k in $script:PAL[$pal][$th].Keys) { $v = $script:PAL[$pal][$th][$k]; if ($v) { $t[$k] = Col $v } }
-    $script:TC = $t; $script:isVice = ($pal -eq 'vice')
+    $script:TC = $t; $script:isVice = ($pal -eq 'tommy')
     $form.SuspendLayout()
     $form.BackColor = $t.win
-    foreach ($c in @($script:Reg) + @($script:Dyn) + @($script:DynF.img) + @($script:DynF.adv) + @($script:DynS)) { Apply-Role $c }
+    foreach ($c in @($script:Reg) + @($script:Dyn) + @($script:DynF.img) + @($script:DynF.adv) + @($script:DynS) + @($script:DynB) + @($script:DynBS)) { Apply-Role $c }
     $btnLight.Selected = ($th -eq 'light'); $btnDark.Selected = ($th -eq 'dark'); Style-Btn $btnLight; Style-Btn $btnDark
     Update-Badge
     Set-Status
@@ -920,8 +1122,8 @@ function Apply-Theme {
 
 # ======================= Logica =======================
 # ---- tela de atualizacao (sobreposicao) ----
-$pnlUpd = Mk-Panel $form 0 46 1060 654 'win'; $pnlUpd.Visible = $false
-$uCard = Mk-Card $pnlUpd 250 56 560 520 'card' $script:Reg 12
+$pnlUpd = Mk-Panel $form 0 46 1060 794 'win'; $pnlUpd.Visible = $false
+$uCard = Mk-Card $pnlUpd 250 130 560 520 'card' $script:Reg 12
 Mk-Label $uCard 'Atualizar o Larp' 28 20 504 40 'head' 18 $true | Out-Null
 $uVer = Mk-Label $uCard '' 28 64 504 22 'acc' 10 $true
 $uNotes = New-Object Windows.Forms.TextBox; $uNotes.SetBounds(28, 94, 504, 100); $uNotes.Multiline = $true; $uNotes.ReadOnly = $true; $uNotes.ScrollBars = 'Vertical'; $uNotes.Font = Get-Font 8.5 $false; $uCard.Controls.Add($uNotes); Reg $uNotes 'ctl' | Out-Null
@@ -935,8 +1137,8 @@ $uBtnCancel = Mk-Btn $uCard 'Agora não' 212 460 110 40 'btn' 9.5
 $uBtnGo = Mk-Btn $uCard 'Atualizar agora' 332 460 200 40 'btnacc' 10
 $script:updBusy = $false; $script:updCancel = $false; $script:updDone = $false
 # ---- tela de carregamento (sobreposicao) ----
-$pnlLoad = Mk-Panel $form 0 46 1060 654 'win'; $pnlLoad.Visible = $false
-$lCard = Mk-Card $pnlLoad 250 90 560 440 'card' $script:Reg 12
+$pnlLoad = Mk-Panel $form 0 46 1060 794 'win'; $pnlLoad.Visible = $false
+$lCard = Mk-Card $pnlLoad 250 160 560 440 'card' $script:Reg 12
 Mk-Label $lCard 'Carregando o jogo' 28 20 504 40 'head' 18 $true | Out-Null
 $lSub = Mk-Label $lCard '' 28 64 504 40 'acc' 9 $true; $lSub.AutoEllipsis = $false
 $script:LoadSteps = @()
@@ -950,7 +1152,7 @@ $script:LoadPts = New-Object Collections.ArrayList
 $script:LoadShown = $false
 
 $script:inSync = $false
-$script:Lists = @{ img = $pnlList; adv = (Mk-Panel $pnlF10 0 46 802 424 'win') }
+$script:Lists = @{ img = $pnlList; adv = (Mk-Panel $pnlF10 0 46 802 564 'win') }
 $script:Lists.adv.AutoScroll = $true; $script:Lists.adv.Visible = $false
 $script:DynF = @{ img = (New-Object Collections.ArrayList); adv = (New-Object Collections.ArrayList) }
 $script:F10Items = @{ img = @(); adv = @() }
@@ -966,11 +1168,9 @@ function Show-Msg($text) {
 }
 function Update-Badge {
     $v = $script:HW.Vendor
-    switch ($v) {
-        'AMD' { $lblBadge.Text = 'AMD RADEON'; $lblBadge.BackColor = Col '#ed1c24'; $lblBadge.ForeColor = [Drawing.Color]::White }
-        'NVIDIA' { $lblBadge.Text = 'NVIDIA GEFORCE'; $lblBadge.BackColor = Col '#76b900'; $lblBadge.ForeColor = Col '#0a0d12' }
-        default { $lblBadge.Text = "GPU $v".ToUpper(); $lblBadge.BackColor = Col '#6b7280'; $lblBadge.ForeColor = [Drawing.Color]::White }
-    }
+    $lblBadge.Text = switch ($v) { 'AMD' { 'AMD RADEON' } 'NVIDIA' { 'NVIDIA GEFORCE' } default { ("GPU $v").ToUpper() } }
+    if ($script:TC) { $lblBadge.BackColor = $script:TC.acc; $lblBadge.ForeColor = $script:TC.accfg }
+    else { $lblBadge.BackColor = [Drawing.ColorTranslator]::FromHtml('#19b8a6'); $lblBadge.ForeColor = [Drawing.ColorTranslator]::FromHtml('#04252b') }
 }
 function Set-Status {
     $S = $script:S; $rec = $script:Rec
@@ -1017,7 +1217,7 @@ function Update-RecTab {
 function Sync-Basic {
     $S = $script:S; $rec = $script:Rec
     foreach ($c in $script:Reg) {
-        if ($c.Tag -eq 'seg' -and $c.AccessibleName -match '^(mode|fps|fg|nvmb|prof|ptarget|plow)\|(.+)$') {
+        if ($c.Tag -eq 'seg' -and $c.AccessibleName -match '^(mode|fps|fg|nvmb|prof|ptarget|plow|prompts)\|(.+)$') {
             $c.Selected = ("$($S[$Matches[1]])" -eq $Matches[2]); Style-Btn $c
         }
     }
@@ -1161,22 +1361,24 @@ function Show-Sub($sub) {
 function Show-Tab($tab) {
     $script:S.tab = $tab
     foreach ($k in $navTabs.Keys) { $navTabs[$k].Selected = ($k -eq $tab); Style-Btn $navTabs[$k] }
-    $pnlRec.Visible = ($tab -eq 'rec'); $pnlMan.Visible = ($tab -eq 'manual'); $pnlOpt.Visible = ($tab -eq 'opt'); $pnlPerf.Visible = ($tab -eq 'perf'); $pnlChk.Visible = ($tab -eq 'check')
+    $pnlRec.Visible = ($tab -eq 'rec'); $pnlMan.Visible = ($tab -eq 'manual'); $pnlOpt.Visible = ($tab -eq 'opt'); $pnlPerf.Visible = ($tab -eq 'perf'); $pnlChk.Visible = ($tab -eq 'check'); $pnlBld.Visible = ($tab -eq 'builds')
     if ($tab -eq 'manual') { Show-Sub $script:S.sub }
     if ($tab -eq 'check') { Update-Checks }
-    if ($tab -eq 'opt') { Update-OptTab }
+    if ($tab -eq 'builds') { Update-BuildsTab }
+    if ($tab -eq 'rec') { Update-OptTab }
     if ($tab -eq 'perf') { Update-PerfTab }
 }
 function Update-Checks {
+    try { $btnSdl.Visible = [bool](Test-NeedSdl) } catch {}
     $chkList.Controls.Clear(); $script:Dyn.Clear()
     $items = @(Get-Checks); $y = 10; $warn = 0; $err = 0
     foreach ($c in $items) {
         $role = switch ($c.L) { 'ok' { 'ok' } 'warn' { 'warn' } 'err' { 'err' } default { 'muted' } }
         $sym = switch ($c.L) { 'ok' { [string][char]0x2714 } 'warn' { [string][char]0x26A0 } 'err' { [string][char]0x2716 } default { 'i' } }
-        $a = Mk-Label $chkList $sym 16 $y 22 22 $role 10 $true $script:Dyn
-        $b = Mk-Label $chkList $c.T 44 $y 740 22 'text' 9.5 $false $script:Dyn
+        $a = Mk-Label $chkList $sym 16 $y 22 20 $role 10 $true $script:Dyn
+        $b = Mk-Label $chkList $c.T 44 $y 740 20 'text' 9 $false $script:Dyn
         $a.TextAlign = 'MiddleCenter'; $b.TextAlign = 'MiddleLeft'
-        $y += 29; if ($c.L -eq 'warn') { $warn++ } elseif ($c.L -eq 'err') { $err++ }
+        $y += 24; if ($c.L -eq 'warn') { $warn++ } elseif ($c.L -eq 'err') { $err++ }
     }
     foreach ($c in $script:Dyn) { Apply-Role $c }
     $lblChkSum.Text = "$($items.Count - $warn - $err) ok · $warn aviso(s) · $err erro(s)"
@@ -1185,7 +1387,7 @@ function Update-Checks {
 
 # ---------- aba Otimizar ----------
 function Get-LastFps {
-    $log = Join-Path $here 'logs\play.log'
+    $log = Get-PlayLog
     if (-not (Test-Path $log)) { return $null }
     $m = [regex]::Matches((Get-Content $log -Raw), 'in the world ([\d\.]+) fps') | Select-Object -Last 1
     if ($m) { [double]::Parse($m.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) } else { $null }
@@ -1209,8 +1411,8 @@ function Update-OptTab {
     foreach ($k in $script:PRESETS.Keys) {
         $pr = $script:PRESETS[$k]; $card = $script:OptCards[$k]
         $lines = @(); foreach ($f in $pr.F10.Keys) { $lines += ("{0} = {1}" -f $f, (Tr ([string]$pr.F10[$f]))) }
-        if ($lines.Count -gt 5) { $more = $lines.Count - 5; $lines = @($lines[0..4]) + "… e mais $more (veja em Ajustes manuais)" }
-        $card.Changes.Text = ($lines -join '  ·  ')
+        $card.Changes.Text = "Melhora: $($pr.Gain)`r`nCusto: $($pr.Cost)"
+        $script:Tip.SetToolTip($card.Btn, ("O que muda ao aplicar:`r`n" + ($lines -join "`r`n")))
         $active = Test-PresetActive $k
         $card.Status.Text = $(if ($active) { ([string][char]0x2714) + ' ativo' } elseif ($k -eq $sug) { 'sugerido' } else { '' })
         $card.Status.Tag = $(if ($active) { 'ok' } else { 'acc' }); if ($script:TC) { Apply-Role $card.Status }
@@ -1235,10 +1437,10 @@ function Apply-Preset($key) {
     Sync-All; Update-OptTab
     $extra = if ($pr.Note) { "`r`n`r`n" + $pr.Note } else { '' }
     Show-Msg ("Preset " + $pr.N + " aplicado")
-    if ($pr.Note) { [void][Windows.Forms.MessageBox]::Show($pr.Note + "`r`n`r`nClique em Salvar ou JOGAR para gravar. Para desfazer, use ""Aplicar recomendado"" ou o preset Equilibrado.", 'Larp Launcher', 'OK', 'Information') }
+    if ($pr.Note) { [void][Windows.Forms.MessageBox]::Show($pr.Note + "`r`n`r`nClique em Salvar ou JOGAR para gravar. Para desfazer, use ""Aplicar recomendado"" ou o preset Equilibrado.", 'Tommy Laucher', 'OK', 'Information') }
 }
 # ---------- Desempenho: analise do log (regras fixas, sem IA) ----------
-$script:sessDir = Join-Path $lxDir 'sessions'
+$script:sessDir = $(if ($script:Builds.Active -eq 'principal') { Join-Path $lxDir 'sessions' } else { Join-Path $lxDir ('sessions\' + $script:Builds.Active) })
 $script:Live = $null
 $script:ModeOrder = @('native', 'ultra quality', 'quality', 'balanced', 'performance', 'ultra performance')
 $script:reHost = [regex]'larp_gpu::host: ([\d\.]+) fps, ([\d\.]+) ms/frame .*?(\d+) draws/frame; dropped per frame: (\d+) without a host pipeline \((\d+) being made\).*?card about (\d+)% busy'
@@ -1340,7 +1542,7 @@ function Get-Suggestions($p) {
     $has = { param($k) $script:Ini -and $script:Ini.ByKey.ContainsKey($k) }
     $mode = [string]$S.f10['upscaler_mode']; $fg = [string]$S.f10['frame_generation']; $up = [string]$S.f10['upscaler']
     $tex = [string]$S.f10['texture_detail']
-    function sug($t, $acts) { [void]$L.Add(@{ Text = $t; Actions = @($acts) }) }
+    function sug($t, $acts, $kind = 'perf', $gain = '', $cost = '') { [void]$L.Add(@{ Text = $t; Actions = @($acts); Kind = $kind; Gain = $gain; Cost = $cost }) }
     if ($p.Errors -gt 0) {
         $nb = if ($S.bdef) { $rec.Budget } else { [int]([math]::Floor($S.budget * 0.85 / 100) * 100) }
         sug "O log registrou erro (device lost, falta de memória ou panic). Reduza o stream_budget para $nb MB e use o modo do upscaler mais baixo." @(@{ Type = 'budget'; Value = $nb })
@@ -1368,19 +1570,54 @@ function Get-Suggestions($p) {
         sug ("Sobrou VRAM (pico de {0:P0}). Você pode subir o stream_budget para {1} MB para texturas mais nítidas." -f $p.VramPeak, $rec.Budget) @(@{ Type = 'budget'; Value = $rec.Budget })
     }
     if ($p.P99Ratio -ge 2.0) {
-        if ($p.DropFrac -gt 0.02) { sug 'Houve quadros sem pipeline (shaders ainda sendo compilados). Deixe o jogo aberto até a barra de pipelines terminar; as próximas sessões ficam mais lisas.' @() }
-        else { sug ("Os picos de tempo de quadro são grandes (p99 = {0}x a mediana). Ligue o Modo de Jogo do Windows, feche apps em segundo plano e reinicie o jogo a cada ~1 hora." -f $p.P99Ratio) @() }
+        if ($p.DropFrac -gt 0.02) { sug 'Houve quadros sem pipeline (shaders ainda sendo compilados). Deixe o jogo aberto até a barra de pipelines terminar; as próximas sessões ficam mais lisas.' @() 'perf' 'estabilidade nas próximas sessões' 'nenhum' }
+        else { sug ("Os picos de tempo de quadro são grandes (p99 = {0}x a mediana). Ligue o Modo de Jogo do Windows, feche apps em segundo plano e reinicie o jogo a cada ~1 hora." -f $p.P99Ratio) @() 'perf' 'estabilidade (menos picos)' 'nenhum' }
     }
-    if ($p.Trend -lt 0.85) { sug ("O fps caiu {0:P0} ao longo da sessão (problema conhecido da versão de teste). Reinicie o jogo a cada 60 minutos." -f (1 - $p.Trend)) @() }
+    if ($p.Trend -lt 0.85) { sug ("O fps caiu {0:P0} ao longo da sessão (problema conhecido da versão de teste). Reinicie o jogo a cada 60 minutos." -f (1 - $p.Trend)) @() 'perf' 'fps ao longo da sessão' 'precisa reabrir o jogo' }
     if ($p.LowTarget -le 30 -and $p.AvgFps -ge 33 -and $p.Low1 -lt $p.LowTarget -and [int]$S.fps -gt 30) { sug ("O jogo roda a {0} fps em média, mas o 1% low é {1}. Limitar o jogo a 30 fps deixa o ritmo dos quadros constante e sobra folga na GPU." -f $p.AvgFps, $p.Low1) @(@{ Type = 'fps'; Value = 30 }) }
-    if ($L.Count -eq 0) {
-        $nx = Get-ModeStep $mode -1
-        if ($p.Score -ge 8.5 -and $nx -and (& $has 'upscaler_mode')) { sug ("Desempenho ótimo. Se quiser mais qualidade de imagem, suba o modo do upscaler para ""{0}"" e meça de novo." -f (Tr $nx), $p.AvgFps, $p.Target) @(@{ Type = 'f10'; Key = 'upscaler_mode'; Value = $nx }) }
-        else { sug 'Nenhuma melhoria óbvia nesta sessão.' @() }
+    if ($L.Count -eq 0) { sug 'Nenhuma melhoria de desempenho óbvia nesta sessão.' @() 'perf' 'nada a corrigir' 'nenhum' }
+    # ---- sugestoes de MAIS QUALIDADE (aceitando perder fps) ----
+    $scale = @{ 'native' = 1.0; 'ultra quality' = 0.77; 'quality' = 0.667; 'balanced' = 0.58; 'performance' = 0.5; 'ultra performance' = 0.333 }
+    $mcur = if ($mode -in $script:ModeOrder) { $mode } else { 'balanced' }
+    $up = Get-ModeStep $mcur -1
+    if ($up -and (& $has 'upscaler_mode')) {
+        $ratio = [math]::Pow($scale[$up] / $scale[$mcur], 2)
+        $g = [math]::Min(1.0, [math]::Max(0.0, $p.Busy / 100.0))
+        $div = 1 + ($ratio - 1) * $g
+        $estAvg = $p.AvgFps / $div; $estLow = $p.Low1 / $div
+        $warn = if ($estAvg -lt 20) { ' Fica abaixo de 20 fps, o que já é difícil de jogar.' } else { '' }
+        sug ("Mais qualidade: suba o modo do upscaler de ""{0}"" para ""{1}"" (a imagem renderiza em resolução interna maior). Estimativa: média de {2:N0} para ~{3:N0} fps e 1% low de {4:N0} para ~{5:N0}.{6}" -f (Tr $mcur), (Tr $up), $p.AvgFps, $estAvg, $p.Low1, $estLow, $warn) @(@{ Type = 'f10'; Key = 'upscaler_mode'; Value = $up }) 'quality'
     }
-    $L
+    if ((& $has 'texture_detail') -and $tex -in '1 level down', '2 levels down' -and $p.VramPeak -gt 0 -and $p.VramPeak -lt 0.85) {
+        sug ("Mais qualidade: há folga de VRAM (pico de {0:P0}). Volte o detalhe de textura para o padrão do jogo para texturas mais nítidas; quase não custa fps." -f $p.VramPeak) @(@{ Type = 'f10'; Key = 'texture_detail'; Value = 'default' }) 'quality'
+    }
+    if ((& $has 'motion_blur') -and [string]$S.f10['motion_blur'] -eq 'off' -and -not $up) {
+        sug 'Mais qualidade: o modo do upscaler já está no máximo. Se quiser mais suavidade de movimento, ligue o motion blur.' @(@{ Type = 'f10'; Key = 'motion_blur'; Value = 'on' }) 'quality'
+    }    $L
 }
-function Apply-Sugg($acts) {
+function Get-Impact($s) {
+    if ($s.Gain) { return @($s.Gain, $s.Cost) }
+    $g = New-Object Collections.ArrayList; $c2 = New-Object Collections.ArrayList
+    $cur = [string]$script:S.f10['upscaler_mode']; $ci = [array]::IndexOf($script:ModeOrder, $(if ($cur -in $script:ModeOrder) { $cur } else { 'balanced' }))
+    foreach ($a in @($s.Actions)) {
+        if ($a.Type -eq 'fps') { [void]$g.Add('constância (1% low)'); [void]$c2.Add('fps máximo limitado a 30') }
+        elseif ($a.Type -eq 'budget') {
+            $bcur = if ($script:S.bdef) { $script:Rec.Budget } else { $script:S.budget }
+            if ([int]$a.Value -lt $bcur) { [void]$g.Add('estabilidade (menos travada/crash por VRAM)'); [void]$c2.Add('texturas mais borradas ao longe') } else { [void]$g.Add('nitidez das texturas'); [void]$c2.Add('mais VRAM usada') }
+        }
+        elseif ($a.Type -eq 'f10') {
+            switch ($a.Key) {
+                'upscaler_mode' { $ni = [array]::IndexOf($script:ModeOrder, [string]$a.Value); if ($ni -gt $ci) { [void]$g.Add('fps médio e 1% low'); [void]$c2.Add('nitidez e detalhe da imagem') } else { [void]$g.Add('nitidez e detalhe da imagem'); [void]$c2.Add('fps médio e 1% low') } }
+                'texture_detail' { if ([string]$a.Value -in 'default', 'full') { [void]$g.Add('nitidez das texturas'); [void]$c2.Add('mais VRAM (quase sem custo de fps)') } else { [void]$g.Add('uso de VRAM e carregamento de texturas'); [void]$c2.Add('nitidez das texturas') } }
+                'frame_generation' { [void]$g.Add('fluidez (mais quadros na tela)'); [void]$c2.Add('um pouco mais de latência') }
+                'resolution' { [void]$g.Add('fps'); [void]$c2.Add('nitidez (resolução menor)') }
+                'directional_shadow_quality' { [void]$g.Add('fps'); [void]$c2.Add('qualidade das sombras') }
+                'motion_blur' { [void]$g.Add('suavidade de movimento'); [void]$c2.Add('nitidez em movimento') }
+            }
+        }
+    }
+    @((($g | Select-Object -Unique) -join ', '), (($c2 | Select-Object -Unique) -join ', '))
+}function Apply-Sugg($acts) {
     foreach ($a in $acts) {
         if ($a.Type -eq 'f10' -and $script:Ini -and $script:Ini.ByKey.ContainsKey($a.Key)) { $script:S.f10[$a.Key] = [string]$a.Value }
         elseif ($a.Type -eq 'fps') { $script:S.fps = [int]$a.Value }
@@ -1425,7 +1662,7 @@ function Reconcile-Hist {
     if ($new.Count -gt 0 -or $broken) { Write-Hist (@($hist) + @($new) | Sort-Object When) }
 }function Sync-Sessions {
     try { Reconcile-Hist } catch {}
-    $log = Join-Path $here 'logs\play.log'
+    $log = Get-PlayLog
     if (-not (Test-Path $log) -or (Get-Process larp -ErrorAction SilentlyContinue)) { return }
     $fi = Get-Item $log; if ($fi.Length -lt 4000) { return }
     New-Item -ItemType Directory -Force $script:sessDir | Out-Null
@@ -1447,7 +1684,7 @@ function Update-PerfTab {
         try { Sync-Sessions } catch {}
         $h = @(Read-Hist); $path = $null
         if ($h.Count -gt 0) { $path = Join-Path $script:sessDir $h[-1].File; $src = 'última sessão (' + ([datetime]$h[-1].When).ToString('dd/MM HH:mm') + ')' }
-        elseif (Test-Path (Join-Path $here 'logs\play.log')) { $path = Join-Path $here 'logs\play.log'; $src = 'log atual' }
+        elseif (Test-Path (Get-PlayLog)) { $path = Get-PlayLog; $src = 'log atual' }
         if ($path -and (Test-Path $path)) { $perf = Get-Perf (Read-LogFull $path) }
     }
     # limpar sugestoes anteriores
@@ -1471,14 +1708,17 @@ function Update-PerfTab {
         $lblMetrics.Text = ("média {0} fps  ·  1% low {1} fps  ·  constância {2:P0} das janelas com 1% low ≥ meta  ·  GPU {3}%  ·  VRAM pico {4}  ·  tendência {5:P0}" -f $perf.AvgFps, $perf.Low1, $perf.Frac, $perf.Busy, $vtxt, $perf.Trend)
         # sugestoes
         $sg = @(Get-Suggestions $perf); $y = 34
-        foreach ($s in ($sg | Select-Object -First 4)) {
-            $t = Mk-Label $sgCard ([string][char]0x2022 + ' ' + $s.Text) 16 $y 690 34 'text' 8.5 $false $script:DynS; $t.AutoEllipsis = $false
+        $qq = @($sg | Where-Object { $_.Kind -eq 'quality' } | Select-Object -First 2); $pf = @($sg | Where-Object { $_.Kind -ne 'quality' } | Select-Object -First (4 - $qq.Count))
+        foreach ($s in (@($pf) + @($qq))) {
+            $t = Mk-Label $sgCard ([string][char]0x2022 + ' ' + $s.Text) 16 $y 690 32 'text' 8.5 $false $script:DynS; $t.AutoEllipsis = $false
+            $imp = Get-Impact $s; $itxt = ''; if ($imp[0]) { $itxt = 'Melhora: ' + $imp[0] }; if ($imp[1]) { $itxt += '   ·   Custo: ' + $imp[1] }
+            if ($itxt) { $il = Mk-Label $sgCard $itxt 28 ($y + 31) 678 16 'acc' 8 $true $script:DynS }
             if ($s.Actions.Count -gt 0) {
-                $bt = Mk-Btn $sgCard 'Aplicar' 712 ($y + 3) 76 26 'btn' 8.5 $true $script:DynS
+                $bt = Mk-Btn $sgCard 'Aplicar' 712 ($y + 10) 76 26 'btn' 8.5 $true $script:DynS
                 $acts = $s.Actions; $bt.Add_Click({ param($sn, $ev) Apply-Sugg $script:SuggMap[$sn.Name] }); $script:uid++; $bt.Name = "sg$($script:uid)"
                 if (-not $script:SuggMap) { $script:SuggMap = @{} }; $script:SuggMap[$bt.Name] = $acts
             }
-            $y += 34
+            $y += 52
         }
         foreach ($c in $script:DynS) { Apply-Role $c }
     }
@@ -1494,8 +1734,8 @@ function Update-PerfTab {
 }
 function Start-Monitor {
     $st = New-LogState; $st.MinTs = (Get-Date).ToUniversalTime().AddSeconds(-3).ToString('yyyy-MM-ddTHH:mm:ss')
-    $script:Live = @{ St = $st; Seen = $false; Start = Get-Date; Path = (Join-Path $here 'logs\play.log.err') }
-    $btnPlay.Enabled = $false; $btnPlay.Text = 'JOGANDO...'
+    $script:Live = @{ St = $st; Seen = $false; Start = Get-Date; Path = (Get-PlayLogErr) }
+    $btnPlay.Enabled = $false; $btnPlay.Text = 'JOGANDO...'; $cmbBuild.Enabled = $false
     if (-not $script:LiveTimer) { $script:LiveTimer = New-Object Windows.Forms.Timer; $script:LiveTimer.Interval = 4000; $script:LiveTimer.Add_Tick({ Monitor-Tick }) }
     $script:LiveTimer.Interval = 1500; $script:LiveTimer.Start(); Show-Tab 'perf'
     if ((Get-CompileProfile $script:HW.RamGB).Available) { Show-LoadScreen }
@@ -1511,9 +1751,9 @@ function Monitor-Tick {
     elseif (-not $L.Seen -and ((Get-Date) - $L.Start).TotalSeconds -gt 180) { Stop-Monitor $false }
 }
 function Stop-Monitor($finished) {
-    $script:LiveTimer.Stop(); $script:Live = $null; $btnPlay.Enabled = $true; $btnPlay.Text = 'JOGAR'; Close-LoadScreen
+    $script:LiveTimer.Stop(); $script:Live = $null; $btnPlay.Enabled = $true; $btnPlay.Text = 'JOGAR'; $cmbBuild.Enabled = $true; Close-LoadScreen
     if ($finished) {
-        $t0 = Get-Date; $errf = Join-Path $here 'logs\play.log.err'
+        $t0 = Get-Date; $errf = Get-PlayLogErr
         while ((Test-Path $errf) -and ((Get-Date) - $t0).TotalSeconds -lt 25) { Start-Sleep -Milliseconds 400; [Windows.Forms.Application]::DoEvents() }
         Start-Sleep -Seconds 1
         try { Sync-Sessions } catch {}
@@ -1543,10 +1783,20 @@ function Get-CurrentVersion {
 }
 function Check-Update {
     $cur = Get-CurrentVersion; if (-not $cur) { return $null }
+    $ab = Get-ActiveBuild; $repo = Get-RepoFromUrl $ab.url; if (-not $repo) { return $null }
     $includePre = if ($null -ne $script:Cfg.updPre) { [bool]$script:Cfg.updPre } else { $cur.Text -match 'rc' }
+    $best = Find-Release $repo (Get-BuildInfo $here).Kind $includePre
+    if ($best -and (Compare-Ver $best.Ver $cur) -gt 0) {
+        $notes = [string]$best.Rel.body; if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
+        return [pscustomobject]@{ Version = $best.Ver.Text; Tag = $best.Rel.tag_name; Name = $best.Asset.name; Url = $best.Asset.browser_download_url; Size = $best.Asset.size; Digest = [string]$best.Asset.digest; Notes = $notes; Page = $best.Rel.html_url; Current = $cur.Text }
+    }
+    $null
+}
+# Procura no GitHub a release mais nova (asset *-windows-*UPDATE.zip) para o tipo de build (AMD/NVIDIA).
+function Find-Release($repo, $kind, $includePre) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $rels = Invoke-RestMethod -Uri 'https://api.github.com/repos/larpcity/larp/releases?per_page=30' -Headers @{ 'User-Agent' = 'LarpLauncher'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 8
-    $vendor = $script:HW.Vendor; $best = $null
+    $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases?per_page=30" -Headers @{ 'User-Agent' = 'LarpLauncher'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 8
+    $vendor = if ($kind -in 'AMD', 'NVIDIA') { $kind } else { $script:HW.Vendor }; $best = $null
     foreach ($rel in $rels) {
         if ($rel.draft -or ($rel.prerelease -and -not $includePre) -or $rel.tag_name -match 'test') { continue }
         foreach ($a in $rel.assets) {
@@ -1559,11 +1809,7 @@ function Check-Update {
             if (-not $best -or (Compare-Ver $v $best.Ver) -gt 0) { $best = @{ Ver = $v; Rel = $rel; Asset = $a } }
         }
     }
-    if ($best -and (Compare-Ver $best.Ver $cur) -gt 0) {
-        $notes = [string]$best.Rel.body; if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
-        return [pscustomobject]@{ Version = $best.Ver.Text; Tag = $best.Rel.tag_name; Name = $best.Asset.name; Url = $best.Asset.browser_download_url; Size = $best.Asset.size; Digest = [string]$best.Asset.digest; Notes = $notes; Page = $best.Rel.html_url; Current = $cur.Text }
-    }
-    $null
+    $best
 }
 function Refresh-UpdBtn {
     if ($script:Upd) { $btnUpd.Text = "Atualização disponível: $($script:Upd.Version)"; $btnUpd.Visible = $true } else { $btnUpd.Visible = $false }
@@ -1686,7 +1932,7 @@ function Start-Update {
 }
 $uBtnGo.Add_Click({ if ($script:updDone) { Close-UpdScreen } else { Start-Update } })
 $uBtnCancel.Add_Click({ if ($script:updBusy) { $script:updCancel = $true } else { Close-UpdScreen } })
-$form.Add_FormClosing({ param($s, $e) if ($script:updBusy) { $e.Cancel = $true; [void][Windows.Forms.MessageBox]::Show('Atualização em andamento. Aguarde terminar (ou clique em Cancelar durante o download).', 'Larp Launcher', 'OK', 'Warning') } })
+$form.Add_FormClosing({ param($s, $e) if ($script:updBusy) { $e.Cancel = $true; [void][Windows.Forms.MessageBox]::Show('Atualização em andamento. Aguarde terminar (ou clique em Cancelar durante o download).', 'Tommy Laucher', 'OK', 'Warning') } })
 # ---------- Compilacao de shaders: perfil por RAM e tela de carregamento ----------
 function Get-CompileProfile($ramGB) {
     if ($ramGB -lt 12) { return @{ Available = $false; Workers = 0; KeepDrawn = $true; Text = 'Carregamento assistido indisponível: exige 12 GB de RAM ou mais.' } }
@@ -1744,7 +1990,54 @@ function Update-LoadScreen($st, $seen) {
     $lBar.Invalidate()
 }
 function Close-LoadScreen { $pnlLoad.Visible = $false; $script:LoadShown = $false }
+$btnSdl.Add_Click({ try { if (Install-Sdl3 $null) { [void][Windows.Forms.MessageBox]::Show("SDL3.dll instalado em bin\. Feche e abra o jogo para o Larp carregá-lo.", 'Tommy Laucher', 'OK', 'Information'); Update-Checks } } catch { [void][Windows.Forms.MessageBox]::Show('Falha ao instalar o SDL3: ' + $_.Exception.Message, 'Tommy Laucher', 'OK', 'Warning') } })
 $lBtn.Add_Click({ Close-LoadScreen; if ($script:Live) { Show-Tab 'perf' } })
+# ---------- Suporte a controle: SDL3.dll oficial ----------
+function Test-NeedSdl {
+    $pad = Get-PadInfo
+    $has = (Test-Path (Join-Path $here 'bin\SDL3.dll'))
+    (-not $has) -and ($pad.Slots.Count -eq 0) -and ($pad.Names.Count -gt 0)
+}
+function Get-SdlRelease {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $rels = Invoke-RestMethod -Uri 'https://api.github.com/repos/libsdl-org/SDL/releases?per_page=15' -Headers @{ 'User-Agent' = 'LarpLauncher'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 10
+    foreach ($r in $rels) {
+        if ($r.prerelease -or $r.draft -or $r.tag_name -notmatch '^release-3\.') { continue }
+        $a = $r.assets | Where-Object { $_.name -match '^SDL3-[\d\.]+-win32-x64\.zip$' } | Select-Object -First 1
+        if ($a) { return [pscustomobject]@{ Tag = $r.tag_name; Name = $a.name; Url = $a.browser_download_url; Size = $a.size; Digest = [string]$a.digest } }
+    }
+    $null
+}
+function Install-Sdl3($destBin, [switch]$Silent) {
+    if (-not $destBin) { $destBin = Join-Path $here 'bin' }
+    $rel = Get-SdlRelease
+    if (-not $rel) { throw 'Não encontrei uma versão do SDL3 para Windows x64.' }
+    if ($rel.Digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'O GitHub não informou o SHA-256 do SDL3; instalação cancelada por segurança.' }
+    $want = $Matches[1].ToUpper()
+    if (-not $Silent) {
+        $m = "Instalar o SDL3 ($($rel.Tag)) em bin\SDL3.dll?`r`n`r`nÉ a biblioteca oficial de controles (libsdl-org/SDL, $([math]::Round($rel.Size / 1KB)) KB). O SHA-256 será conferido. O Larp carrega esse arquivo ao abrir o jogo e passa a enxergar controles além do XInput (como DualShock/DualSense).`r`n`r`nNão é garantido que todo controle seja reconhecido."
+        if ([Windows.Forms.MessageBox]::Show($m, 'Suporte a controle', 'YesNo', 'Question') -ne 'Yes') { return $false }
+    }
+    $tmp = Join-Path $env:TEMP ('sdl3-' + $rel.Tag); New-Item -ItemType Directory -Force $tmp | Out-Null
+    try {
+        $zip = Join-Path $tmp $rel.Name; $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri $rel.Url -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'LarpLauncher' } -TimeoutSec 120
+        $got = (Get-FileHash $zip -Algorithm SHA256).Hash
+        if ($got -ne $want) { throw "SHA-256 não confere (esperado $($want.Substring(0, 12))..., recebido $($got.Substring(0, 12))...). Nada foi instalado." }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $za = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $e = $za.Entries | Where-Object { $_.Name -eq 'SDL3.dll' } | Select-Object -First 1
+            if (-not $e) { throw 'SDL3.dll não está dentro do pacote.' }
+            New-Item -ItemType Directory -Force $destBin | Out-Null
+            $dest = Join-Path $destBin 'SDL3.dll'
+            if (Test-Path $dest) { $bk = Join-Path $lxDir ('backups\SDL3-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.dll'); New-Item -ItemType Directory -Force (Split-Path $bk) | Out-Null; Copy-Item $dest $bk -Force }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $dest, $true)
+        } finally { $za.Dispose() }
+    } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    $true
+}
+function Update-SdlBtn { $btnSdl.Visible = [bool](Test-NeedSdl) }
 # ---------- aplicar / salvar / jogar ----------
 function Apply-Rec {
     $S = $script:S; $rec = $script:Rec
@@ -1761,10 +2054,11 @@ function Do-Detect($applyRec) {
     if ($applyRec) { Apply-Rec } else { Sync-All }
     if ($script:S.tab -eq 'manual') { Show-Sub $script:S.sub }
     $btnDetect.Text = 'Identificar hardware'; $btnDetect.Enabled = $true
+    try { Update-OptTab } catch {}
 }
 function Save-All {
     $S = $script:S; $hw = $script:HW
-    if ($S.fg -notmatch '^(default|[0-9]+(\.[0-9]+){0,2})$') { [void][Windows.Forms.MessageBox]::Show('Versão do FSR frame generation: use "default" ou um número como 3.1.', 'Larp Launcher', 'OK', 'Warning'); return $false }
+    if ($S.fg -notmatch '^(default|[0-9]+(\.[0-9]+){0,2})$') { [void][Windows.Forms.MessageBox]::Show('Versão do FSR frame generation: use "default" ou um número como 3.1.', 'Tommy Laucher', 'OK', 'Warning'); return $false }
     Write-Options $S.fps $(if ($S.bdef) { 'default' } else { $S.budget }) $S.fg
     $changes = @{}
     if ($script:Ini) {
@@ -1776,7 +2070,7 @@ function Save-All {
     }
     $n = Save-Ini $changes
     foreach ($k in $changes.Keys) { $script:Ini.ByKey[$k].Current = $changes[$k] }
-    $script:Cfg.mode = $S.mode; $script:Cfg.backup = $chkBackup.Checked; $script:Cfg.hdr = $S.f10['@hdr']; $script:Cfg.prof = $S.prof
+    $script:Cfg.mode = $S.mode; $script:Cfg.prompts = $S.prompts; $script:Cfg.backup = $chkBackup.Checked; $script:Cfg.hdr = $S.f10['@hdr']; $script:Cfg.prof = $S.prof
     if ($hw.Vendor -eq 'NVIDIA') { $script:Cfg.nvTarget = $S.nvmb }
     Write-Cfg
     $env = @()
@@ -1786,7 +2080,16 @@ function Save-All {
         $env += "LARP_PIPELINE_WAIT_MS=$($p.Wait)", "LARP_SHADER_WORKERS=$($p.Work)", "LARP_DSTORAGE_STAGING_MB=$($p.Stage)", "LARP_RETAIN_DRAWN_PIPELINES=$($p.Retain)"
         if (Test-Path (Join-Path $here 'bin\streamline')) { $env += 'LARP_FG_BACKEND=streamline' }
     }
-    $cp = Get-CompileProfile $hw.RamGB
+    $padNow = Get-PadInfo
+    $anyPad = ($padNow.Slots.Count -gt 0) -or ($padNow.Names.Count -gt 0)
+    $psPad = (($padNow.Names -join ' ') -match 'dualsense|dualshock|wireless controller')
+    $pv = switch ([string]$S.prompts) {
+        'xbox' { 'xbox' }
+        'ps' { 'ps' }
+        'keys' { 'keycaps' }
+        default { if ($anyPad) { $(if ($psPad) { 'ps' } else { 'xbox' }) } else { $null } }
+    }
+    if ($pv) { $env += "LARP_PROMPTS=$pv" }    $cp = Get-CompileProfile $hw.RamGB
     if ($cp.Available) {
         if ($cp.Workers -gt 0) { $env += "LARP_PRELOAD_THREADS=$($cp.Workers)" }
         if (-not $cp.KeepDrawn) { $env += 'LARP_KEEP_DRAWN_PIPELINES=0' }
@@ -1797,9 +2100,9 @@ function Save-All {
 }
 function Do-Play {
     if (-not (Save-All)) { return }
-    if (Get-Process larp -ErrorAction SilentlyContinue) { [void][Windows.Forms.MessageBox]::Show('O jogo já está aberto. Feche antes de abrir outro.', 'Larp Launcher', 'OK', 'Warning'); return }
+    if (Get-Process larp -ErrorAction SilentlyContinue) { [void][Windows.Forms.MessageBox]::Show('O jogo já está aberto. Feche antes de abrir outro.', 'Tommy Laucher', 'OK', 'Warning'); return }
     $errs = @(Get-Checks | Where-Object { $_.L -eq 'err' })
-    if ($errs.Count -gt 0) { [void][Windows.Forms.MessageBox]::Show("Corrija antes de jogar:`r`n`r`n" + (($errs | ForEach-Object { '- ' + $_.T }) -join "`r`n"), 'Larp Launcher', 'OK', 'Error'); Show-Tab 'check'; return }
+    if ($errs.Count -gt 0) { [void][Windows.Forms.MessageBox]::Show("Corrija antes de jogar:`r`n`r`n" + (($errs | ForEach-Object { '- ' + $_.T }) -join "`r`n"), 'Tommy Laucher', 'OK', 'Error'); Show-Tab 'check'; return }
     if ($chkBackup.Checked) {
         $sv = Get-ChildItem (Join-Path $here 'data') -Recurse -Directory -Filter saves -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($sv -and (Get-ChildItem $sv.FullName -Recurse -File)) {
@@ -1808,11 +2111,18 @@ function Do-Play {
             Get-ChildItem $bk -Directory -Filter 'saves-*' | Sort-Object Name -Descending | Select-Object -Skip 5 | Remove-Item -Recurse -Force
         }
     }
+    try {
+        if (-not $script:Cfg.sdlAsked -and (Test-NeedSdl)) {
+            $script:Cfg.sdlAsked = $true; Write-Cfg
+            $a0 = [Windows.Forms.MessageBox]::Show('Há um controle conectado que o Larp não enxerga pelo XInput (' + ((Get-PadInfo).Names -join ', ') + ').' + [Environment]::NewLine + [Environment]::NewLine + 'Quer instalar o SDL3 (biblioteca oficial de controles) agora? Também dá para fazer depois, na aba Verificações.', 'Suporte a controle', 'YesNo', 'Question')
+            if ($a0 -eq 'Yes') { try { [void](Install-Sdl3 $null -Silent) } catch { [void][Windows.Forms.MessageBox]::Show('Falha ao instalar o SDL3: ' + $_.Exception.Message, 'Tommy Laucher', 'OK', 'Warning') } }
+        }
+    } catch {}
     if ($script:HW.Vendor -eq 'NVIDIA' -and "$($script:Cfg.nvApplied)" -ne "$($script:S.nvmb)") {
         try {
             $pr = Start-Process -FilePath (Join-Path $here 'bin\larp.exe') -ArgumentList @('nv-profile', '--mb', "$($script:S.nvmb)") -Verb RunAs -Wait -PassThru
             if ($pr.ExitCode -eq 0) { $script:Cfg.nvApplied = $script:S.nvmb; Write-Cfg }
-        } catch { [void][Windows.Forms.MessageBox]::Show('Não foi possível aplicar o perfil NVIDIA (precisa de administrador). O jogo abre mesmo assim.', 'Larp Launcher', 'OK', 'Warning') }
+        } catch { [void][Windows.Forms.MessageBox]::Show('Não foi possível aplicar o perfil NVIDIA (precisa de administrador). O jogo abre mesmo assim.', 'Tommy Laucher', 'OK', 'Warning') }
     }
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $here 'bin\launch.ps1') + '"'))
     if ($script:S.mode -eq 'S') { $a += '-SeriesS' }
@@ -1820,6 +2130,242 @@ function Do-Play {
     Start-Process powershell.exe -ArgumentList $a -WorkingDirectory $here
     Start-Monitor
 }
+
+# ---------- Builds e fontes (configurador de importacao) ----------
+function Build-Label($b) {
+    $i = Get-BuildInfo $b.dir
+    if ($i.Exists) { $b.name + '  ·  ' + $i.Kind + $(if ($i.Version) { ' ' + $i.Version } else { '' }) } else { $b.name + '  ·  pasta não encontrada' }
+}
+function Refresh-BuildCombo {
+    $script:inSync = $true
+    $cmbBuild.Items.Clear()
+    $idx = 0; $k = 0
+    foreach ($b in @($script:Builds.Items)) { [void]$cmbBuild.Items.Add((Build-Label $b)); if ($b.id -eq $script:Builds.Active) { $idx = $k }; $k++ }
+    $cmbBuild.SelectedIndex = $idx
+    $script:inSync = $false
+    $ab = Get-ActiveBuild; $i = Get-BuildInfo $here
+    $lblBuildName.Text = $ab.name
+    $lblBuildKind.Text = $(if ($i.Exists) { "Larp $($i.Kind) · $($i.Version)`r`nCanal: " + $i.Channel } else { 'Pasta sem larp.exe' })
+}
+function Set-BMsg($role, $text) { $lblBMsg.Tag = $role; $lblBMsg.Text = $text; if ($script:TC) { Apply-Role $lblBMsg } }
+function Restart-Launcher {
+    if ($script:shot) { return }
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-WindowStyle', 'Hidden', '-File', ('"' + $script:SelfPath + '"'))
+    Start-Process powershell.exe -ArgumentList $a -WorkingDirectory $lxDir
+    $form.Close()
+}
+function Switch-Build($id) {
+    if ($id -eq $script:Builds.Active) { return }
+    $nb = @($script:Builds.Items | Where-Object { $_.id -eq $id })[0]
+    if (-not $nb) { return }
+    if (Get-Process larp -ErrorAction SilentlyContinue) { [void][Windows.Forms.MessageBox]::Show('Feche o jogo antes de trocar de port.', 'Tommy Laucher', 'OK', 'Warning'); Refresh-BuildCombo; return }
+    if (-not (Test-Path (Join-Path $nb.dir 'bin\larp.exe'))) { [void][Windows.Forms.MessageBox]::Show("Não encontrei bin\larp.exe em:`r`n$($nb.dir)`r`n`r`nCorrija a pasta na aba Ports e builds.", 'Tommy Laucher', 'OK', 'Warning'); Refresh-BuildCombo; return }
+    $script:Builds.Active = $id; Write-Builds
+    try { if ($nb.game) { [IO.File]::WriteAllText((Join-Path $nb.dir 'game-dir.txt'), $nb.game, (New-Object Text.UTF8Encoding $false)) } } catch {}
+    try { [IO.File]::WriteAllText($ldf, $nb.dir, (New-Object Text.UTF8Encoding $false)) } catch {}
+    Restart-Launcher
+}
+function Rebuild-BuildList {
+    foreach ($c in @($script:DynB)) { $bListCard.Controls.Remove($c) }
+    $script:DynB.Clear()
+    $y = 38
+    foreach ($b in @($script:Builds.Items)) {
+        $act = ($b.id -eq $script:Builds.Active)
+        $bt = Mk-Btn $bListCard (($(if ($act) { [string][char]0x25CF + ' ' } else { '    ' })) + (Build-Label $b)) 12 $y 316 44 'seg' 8.5 $true $script:DynB
+        $bt.LeftAlign = $true; $bt.AccessibleName = $b.id; $bt.Selected = ($b.id -eq $script:BSel)
+        $bt.Add_Click({ param($s, $e) $script:BSel = $s.AccessibleName; Rebuild-BuildList; Fill-BuildForm })
+        if ($script:TC) { Apply-Role $bt }
+        $y += 50
+    }
+    $btnBNew.Selected = $false
+}
+function Update-BuildInfo {
+    $d = $txtBDir.Text.Trim(); $i = Get-BuildInfo $d; $repo = Get-RepoFromUrl $txtBUrl.Text
+    if (-not $d) { $lblBiT.Tag = 'muted'; $lblBiT.Text = 'Informe a pasta do port'; $lblBiL.Text = 'Escolha a pasta que contém bin\larp.exe. O launcher descobre sozinho o tipo (AMD ou NVIDIA), a versão e o canal.' }
+    elseif (-not $i.Exists) { $lblBiT.Tag = 'warn'; $lblBiT.Text = 'Pasta sem larp.exe'; $lblBiL.Text = 'Não encontrei bin\larp.exe aqui. Escolha a pasta onde ficam bin, options.ini e BUILD.txt.' }
+    else {
+        $lblBiT.Tag = 'acc'; $lblBiT.Text = $i.Desc
+        $asset = if ($i.Kind -eq 'AMD') { '*-windows-amd-*UPDATE.zip' } else { '*-windows-*UPDATE.zip' }
+        $lines = @("Port: Larp $($i.Kind) para Windows · $($i.Channel)")
+        if ($i.Pack) { $lines += "Pacote: $($i.Pack)" }
+        if ($i.Branch) { $lines += "Branch: $($i.Branch)" }
+        $lines += $(if ($repo) { "Atualização: releases de $repo ($asset)" } else { 'Atualização automática desligada (sem link de releases)' })
+        $gd = $txtBGame.Text.Trim()
+        $lines += $(if (-not $gd) { 'Build (INSTALL): não informada' } elseif (Test-Path (Join-Path $gd 'game_scarlett_master.exe')) { 'Build (INSTALL): game_scarlett_master.exe encontrado' } else { 'Build (INSTALL): game_scarlett_master.exe NÃO está nessa pasta' })
+        $lblBiL.Text = ($lines -join "`r`n")
+    }
+    if ($script:TC) { Apply-Role $lblBiT }
+}
+function Fill-BuildForm {
+    $isNew = ($script:BSel -eq '__new')
+    $b = if ($isNew) { $null } else { @($script:Builds.Items | Where-Object { $_.id -eq $script:BSel })[0] }
+    $lblBFormT.Text = $(if ($b) { 'Dados do port' + $(if ($b.id -eq $script:Builds.Active) { '  ·  em uso' } else { '' }) } else { 'Novo port' })
+    $txtBName.Text = $(if ($b) { $b.name } else { '' }); $txtBUrl.Text = $(if ($b) { $b.url } else { '' })
+    $txtBDir.Text = $(if ($b) { $b.dir } else { '' }); $txtBGame.Text = $(if ($b) { $b.game } else { Get-GameDir }); $txtBLog.Text = $(if ($b) { $b.log } else { '' })
+    $btnBDel.Enabled = ([bool]$b -and @($script:Builds.Items).Count -gt 1)
+    $btnBUse.Enabled = ([bool]$b -and $b.id -ne $script:Builds.Active)
+    $btnBOpen.Enabled = [bool]$b
+    Set-BMsg 'muted' ''
+    Update-BuildInfo
+}
+function Save-BuildForm {
+    $name = $txtBName.Text.Trim(); $dir = $txtBDir.Text.Trim().TrimEnd('\'); $url = $txtBUrl.Text.Trim(); $log = $txtBLog.Text.Trim(); $game = $txtBGame.Text.Trim().TrimEnd('')
+    if (-not $name) { Set-BMsg 'err' 'Dê um nome ao port (é o que aparece ao lado do JOGAR).'; return }
+    if (@($script:Builds.Items | Where-Object { $_.name -eq $name -and $_.id -ne $script:BSel }).Count -gt 0) { Set-BMsg 'err' 'Já existe um port com esse nome.'; return }
+    if (-not $dir -or -not (Test-Path (Join-Path $dir 'bin\larp.exe'))) { Set-BMsg 'err' 'Pasta inválida: não encontrei bin\larp.exe dentro dela.'; return }
+    if (-not $game -or -not (Test-Path (Join-Path $game 'game_scarlett_master.exe'))) { Set-BMsg 'err' 'Pasta da build inválida: não encontrei game_scarlett_master.exe nela.'; return }
+    if ($url -and -not (Get-RepoFromUrl $url)) { Set-BMsg 'err' 'O link precisa ser de um repositório do GitHub, ex.: https://github.com/larpcity/larp/releases'; return }
+    $restart = $false
+    if ($script:BSel -eq '__new') {
+        $id = 'b' + (Get-Date -Format 'yyMMddHHmmss')
+        $script:Builds.Items = @($script:Builds.Items) + @(, @{ id = $id; name = $name; dir = $dir; url = $url; log = $log; game = $game })
+        $script:BSel = $id
+    } else {
+        $b = @($script:Builds.Items | Where-Object { $_.id -eq $script:BSel })[0]
+        if ($b.id -eq $script:Builds.Active -and ($b.dir -ne $dir -or $b.log -ne $log -or $b.url -ne $url)) { $restart = $true }
+        $b.name = $name; $b.dir = $dir; $b.url = $url; $b.log = $log; $b.game = $game
+    }
+    Write-Builds
+    try { [IO.File]::WriteAllText((Join-Path $dir 'game-dir.txt'), $game, (New-Object Text.UTF8Encoding $false)) } catch {}
+    if ($restart) {
+        try { [IO.File]::WriteAllText($ldf, $dir, (New-Object Text.UTF8Encoding $false)) } catch {}
+        [void][Windows.Forms.MessageBox]::Show('O port em uso foi alterado. O launcher será reaberto para usar os novos dados.', 'Tommy Laucher', 'OK', 'Information')
+        Restart-Launcher; return
+    }
+    Refresh-BuildCombo; Rebuild-BuildList; Fill-BuildForm; $lblPath.Text = Get-GameDir
+    Set-BMsg 'ok' ('Port salvo. Escolha-o ao lado do JOGAR ou clique em "Usar este port".')
+}
+function Test-BuildLink {
+    $repo = Get-RepoFromUrl $txtBUrl.Text
+    if (-not $repo) { Set-BMsg 'err' 'Informe um link do GitHub, ex.: https://github.com/larpcity/larp/releases'; return }
+    $kind = (Get-BuildInfo $txtBDir.Text.Trim()).Kind
+    Set-BMsg 'muted' 'Consultando o GitHub...'; [Windows.Forms.Application]::DoEvents(); $form.Cursor = [Windows.Forms.Cursors]::WaitCursor
+    try {
+        $r = Find-Release $repo $kind $true
+        if ($r) { Set-BMsg 'ok' ("$repo acessível. Última versão compatível: $($r.Ver.Text)  ($($r.Asset.name))") }
+        else { Set-BMsg 'warn' "$repo acessível, mas não há arquivo *-windows-*UPDATE.zip compatível com o tipo $kind. A atualização automática não vai funcionar com esse link (o port continua utilizável)." }
+    } catch { Set-BMsg 'err' ('Não consegui consultar o GitHub: ' + $_.Exception.Message) }
+    finally { $form.Cursor = [Windows.Forms.Cursors]::Default }
+}
+function Remove-BuildEntry {
+    $b = @($script:Builds.Items | Where-Object { $_.id -eq $script:BSel })[0]
+    if (-not $b -or @($script:Builds.Items).Count -le 1) { return }
+    $q = [Windows.Forms.MessageBox]::Show("Remover o port ""$($b.name)"" da lista?`r`n`r`nIsso NÃO apaga nenhum arquivo da pasta dela.", 'Tommy Laucher', 'YesNo', 'Question')
+    if ($q -ne 'Yes') { return }
+    $wasActive = ($b.id -eq $script:Builds.Active)
+    if ($wasActive -and (Get-Process larp -ErrorAction SilentlyContinue)) { Set-BMsg 'err' 'Feche o jogo antes de remover o port em uso.'; return }
+    $script:Builds.Items = @($script:Builds.Items | Where-Object { $_.id -ne $b.id })
+    if ($wasActive) {
+        $script:Builds.Active = $script:Builds.Items[0].id; Write-Builds
+        try { [IO.File]::WriteAllText($ldf, $script:Builds.Items[0].dir, (New-Object Text.UTF8Encoding $false)) } catch {}
+        Restart-Launcher; return
+    }
+    Write-Builds; $script:BSel = $script:Builds.Active; Refresh-BuildCombo; Rebuild-BuildList; Fill-BuildForm
+}
+function Get-Sources {
+    $ab = Get-ActiveBuild; $repo = Get-RepoFromUrl $ab.url; $kind = (Get-BuildInfo $here).Kind
+    $L = New-Object Collections.ArrayList
+    function AddSrc($g, $n, $p, $u, $k = 'file') { [void]$L.Add(@{ G = $g; N = $n; P = $p; U = $u; K = $k }) }
+    $g1 = 'DENTRO DO PORT EM USO (LARP)  ·  ' + $here
+    AddSrc $g1 'BUILD.txt' (Join-Path $here 'BUILD.txt') 'Tipo do port (AMD/NVIDIA), versão, canal e branch; traz também o SHA-256 do larp.exe usado na verificação de integridade.'
+    AddSrc $g1 'bin\larp.exe' (Join-Path $here 'bin\larp.exe') 'Conferido contra o SHA-256 do BUILD.txt; o processo larp.exe indica se o jogo está aberto.'
+    AddSrc $g1 'bin\launch.ps1' (Join-Path $here 'bin\launch.ps1') 'Script oficial que abre o jogo; o Tommy Laucher grava as opções e o chama.'
+    if ($kind -eq 'NVIDIA') { AddSrc $g1 'bin\dlss' (Join-Path $here 'bin\dlss') 'Verificação do pacote FULL (DLSS).' 'dir'; AddSrc $g1 'bin\streamline' (Join-Path $here 'bin\streamline') 'Necessário para Frame Generation na NVIDIA.' 'dir' }
+    else { AddSrc $g1 'bin\fsr' (Join-Path $here 'bin\fsr') 'Verificação do pacote FULL (FSR + frame generation da AMD).' 'dir' }
+    AddSrc $g1 'bin\SDL3.dll' (Join-Path $here 'bin\SDL3.dll') 'Suporte a controles PlayStation e outros fora do XInput (instalado pela aba Verificações).'
+    AddSrc $g1 'options.ini' (Join-Path $here 'options.ini') 'Taxa de quadros, stream budget e versão do FSR frame generation (lê e grava).'
+    $si = if ($script:SetIniPath) { $script:SetIniPath } else { Join-Path $here 'data\<jogo>\settings.ini' }
+    AddSrc $g1 ($si.Replace($here + '\', '')) $si 'Opções do menu F10 do jogo: upscaler, nitidez, geração de quadros... (lê e grava, com backup).'
+    AddSrc $g1 'user.env' (Join-Path $here 'user.env') 'Variáveis de ambiente: HDR, ícones dos botões, threads de shaders. O launcher altera só o bloco dele.'
+    $lg = Get-PlayLog
+    AddSrc $g1 ($lg.Replace($here + '\', '')) $lg 'Análise de desempenho: fps médio, 1% low, VRAM, shaders e erros → nota 0–10, sugestões e histórico. Criado/atualizado a cada sessão.'
+    AddSrc $g1 (($lg + '.err').Replace($here + '\', '')) ($lg + '.err') 'Monitor ao vivo e tela de carregamento enquanto o jogo roda (o Larp junta no log principal ao fechar).'
+    AddSrc $g1 'cache\' (Join-Path $here 'cache') 'Cache de pipelines/shaders: indica se o jogo já compilou tudo e o progresso do carregamento.' 'dir'
+    $sv = Get-ChildItem (Join-Path $here 'data') -Recurse -Directory -Filter saves -ErrorAction SilentlyContinue | Select-Object -First 1
+    AddSrc $g1 'data\...\saves\' $(if ($sv) { $sv.FullName } else { Join-Path $here 'data\<jogo>\saves' }) 'Save do jogo: copiado para LAUCHER_LARP\backups antes de abrir (se a opção estiver marcada).' 'dir'
+    AddSrc $g1 'game-dir.txt' $gameFile 'Aponta para a pasta da BUILD (INSTALL) usada por este port.'
+    $gb = Get-GameDir; $gg = 'NA BUILD (INSTALL)  ·  ' + $gb
+    AddSrc $gg 'game_scarlett_master.exe' (Join-Path $gb 'game_scarlett_master.exe') 'Confirma que a pasta é a do jogo; o Larp abre este executável.'
+    foreach ($rp in 'levels.rpf', 'audio.rpf', 'packs.rpf', 'data.rpf') { AddSrc $gg $rp (Join-Path $gb $rp) 'Arquivos principais do jogo: a verificação avisa se algum faltar.' }
+    $g2 = 'FONTES NA INTERNET (somente leitura)'
+    if ($repo) { AddSrc $g2 "api.github.com/repos/$repo/releases" '' 'Atualização: lista as releases e escolhe o arquivo UPDATE.zip compatível; confere o SHA-256 informado pelo GitHub antes de aplicar.' 'remote' }
+    else { AddSrc $g2 'Sem link de releases' '' 'Este port não tem link cadastrado: a atualização automática fica desligada.' 'noremote' }
+    AddSrc $g2 'api.github.com/repos/libsdl-org/SDL/releases' '' 'SDL3.dll oficial (só consultado quando você pede o suporte a controle).' 'info'
+    $g3 = 'ARQUIVOS DO TOMMY LAUCHER  ·  ' + $lxDir
+    AddSrc $g3 'launcher.json' $cfgPath 'Suas preferências: tema, metas de fps, modo de console, backup.'
+    AddSrc $g3 'builds.json' $script:BuildsPath 'Esta lista de ports (nome, link, pasta, build e log).'
+    AddSrc $g3 ($script:sessDir.Replace($lxDir + '\', '') + '\') $script:sessDir 'Logs arquivados de cada sessão + history.json: base das notas e do histórico (uma pasta por port).' 'dir'
+    AddSrc $g3 'backups\' (Join-Path $lxDir 'backups') 'Cópias de saves, settings.ini e arquivos substituídos por atualizações.' 'dir'
+    $g4 = 'DO WINDOWS (hardware, nada é enviado)'
+    AddSrc $g4 'Placa de vídeo' '' "WMI Win32_VideoController + Registro (Class\{4d36e968...}) → $($script:HW.Gpu), $($script:HW.VramGB) GB. Define a recomendação e o tipo AMD/NVIDIA." 'info'
+    AddSrc $g4 'Processador e memória' '' "WMI Win32_Processor / Win32_ComputerSystem → $($script:HW.Cpu), $($script:HW.RamGB) GB de RAM. Define o perfil de carregamento de shaders." 'info'
+    AddSrc $g4 'Controles' '' 'XInput (xinput1_4.dll) e dispositivos PnP conectados → verificação do controle e ícones dos botões.' 'info'
+    AddSrc $g4 'Disco do port' '' "Espaço livre em $($script:HW.Drive): ($($script:HW.FreeGB) GB livres) → verificação de espaço para o cache." 'info'
+    $L
+}
+function Update-Sources {
+    foreach ($c in @($script:DynBS)) { $srcList.Controls.Remove($c) }
+    $script:DynBS.Clear()
+    $ab = Get-ActiveBuild; $i = Get-BuildInfo $here; $repo = Get-RepoFromUrl $ab.url
+    $lblSrcT.Text = 'Port em uso: ' + $ab.name + '  ·  ' + $i.Desc
+    $lblSrcD.Text = "Tipo: Larp $($i.Kind) para Windows  ·  canal: $($i.Channel)" + $(if ($i.Pack) { '  ·  ' + $i.Pack } else { '' }) + $(if ($i.Branch) { '  ·  branch ' + $i.Branch } else { '' }) + "`r`nAs análises usam só os arquivos abaixo. Cada port cadastrado tem os seus próprios; troque o port ao lado do JOGAR para ver os da outra."
+    $y = 6; $last = $null
+    foreach ($s in (Get-Sources)) {
+        if ($s.G -ne $last) {
+            if ($last) { $y += 8 }
+            $h = Mk-Label $srcList $s.G 8 $y 760 20 'acc' 8 $true $script:DynBS; $y += 26; $last = $s.G
+        }
+        $st = 'ok'; $det = ''
+        switch ($s.K) {
+            'file' { if (Test-Path -LiteralPath $s.P) { $f = Get-Item -LiteralPath $s.P; $det = ('{0:N1} MB  ·  {1:dd/MM/yy HH:mm}' -f ($f.Length / 1MB), $f.LastWriteTime); if ($f.Length -lt 1048576) { $det = ('{0:N0} KB  ·  {1:dd/MM/yy HH:mm}' -f ($f.Length / 1KB), $f.LastWriteTime) } } else { $st = 'warn'; $det = 'ainda não existe' } }
+            'dir' { if (Test-Path -LiteralPath $s.P) { $det = 'pasta  ·  ' + ('{0:dd/MM/yy HH:mm}' -f (Get-Item -LiteralPath $s.P).LastWriteTime) } else { $st = 'warn'; $det = 'ainda não existe' } }
+            'remote' { $det = 'consulta pública, sem login' }
+            'noremote' { $st = 'warn'; $det = 'não cadastrado' }
+            default { $det = '' }
+        }
+        $sym = if ($st -eq 'ok') { [string][char]0x2714 } else { [string][char]0x26A0 }
+        $a = Mk-Label $srcList $sym 8 $y 20 20 $st 10 $true $script:DynBS; $a.TextAlign = 'MiddleCenter'
+        Mk-Label $srcList $s.N 34 $y 300 18 'text' 8.5 $true $script:DynBS | Out-Null
+        Mk-Label $srcList $det 34 ($y + 18) 300 16 'muted' 7.5 $false $script:DynBS | Out-Null
+        $u = Mk-Label $srcList $s.U 344 $y 430 38 'muted' 8.5 $false $script:DynBS; $u.AutoEllipsis = $false
+        $y += 44
+    }
+    foreach ($c in @($script:DynBS)) { Apply-Role $c }
+    $srcList.AutoScrollMinSize = New-Object Drawing.Size(0, ($y + 10))
+}
+function Show-BSub($s) {
+    $script:BSubSel = $s
+    $bsList.Selected = ($s -eq 'list'); $bsSrc.Selected = ($s -eq 'src'); Style-Btn $bsList; Style-Btn $bsSrc
+    $bPnlList.Visible = ($s -eq 'list'); $bPnlSrc.Visible = ($s -eq 'src')
+    if ($s -eq 'src') { Update-Sources }
+}
+function Update-BuildsTab {
+    if ($script:BSel -ne '__new' -and (-not $script:BSel -or @($script:Builds.Items | Where-Object { $_.id -eq $script:BSel }).Count -eq 0)) { $script:BSel = $script:Builds.Active }
+    Rebuild-BuildList; Fill-BuildForm
+    Show-BSub $(if ($script:BSubSel) { $script:BSubSel } else { 'list' })
+}
+$btnBNew.Add_Click({ $script:BSel = '__new'; Rebuild-BuildList; Fill-BuildForm; $txtBUrl.Text = 'https://github.com/larpcity/larp/releases'; $txtBName.Focus() })
+$btnBBrowse.Add_Click({
+        $d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = 'Escolha a pasta do port (a que contém bin\larp.exe)'
+        if ($txtBDir.Text -and (Test-Path $txtBDir.Text)) { $d.SelectedPath = $txtBDir.Text }
+        if ($d.ShowDialog() -eq 'OK') {
+            $txtBDir.Text = $d.SelectedPath
+            if (-not $txtBName.Text.Trim()) { $txtBName.Text = (Split-Path $d.SelectedPath -Leaf) }
+            if (-not $txtBUrl.Text.Trim()) { $bt = Join-Path $d.SelectedPath 'BUILD.txt'; if (Test-Path $bt) { $m = Select-String -Path $bt -Pattern 'come only from (https://github\.com/\S+/releases)' | Select-Object -First 1; if ($m) { $txtBUrl.Text = $m.Matches[0].Groups[1].Value } } }
+        }
+    })
+$btnBBrowseG.Add_Click({
+        $d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = 'Escolha a pasta da build (a que contém game_scarlett_master.exe)'
+        if ($txtBGame.Text -and (Test-Path $txtBGame.Text)) { $d.SelectedPath = $txtBGame.Text }
+        if ($d.ShowDialog() -eq 'OK') { $txtBGame.Text = $d.SelectedPath }
+    })
+$txtBGame.Add_TextChanged({ Update-BuildInfo }); $txtBDir.Add_TextChanged({ Update-BuildInfo }); $txtBUrl.Add_TextChanged({ Update-BuildInfo })
+$btnBSave.Add_Click({ Save-BuildForm })
+$btnBTest.Add_Click({ Test-BuildLink })
+$btnBDel.Add_Click({ Remove-BuildEntry })
+$btnBUse.Add_Click({ Switch-Build $script:BSel })
+$btnBOpen.Add_Click({ $d = $txtBDir.Text.Trim(); if ($d -and (Test-Path $d)) { Start-Process explorer.exe -ArgumentList ('"' + $d + '"') } })
+$cmbBuild.Add_SelectedIndexChanged({ if ($script:inSync) { return }; $k = $cmbBuild.SelectedIndex; if ($k -ge 0) { Switch-Build @($script:Builds.Items)[$k].id } })
 
 # ---------- tela da pasta ----------
 function Update-FolderChecks($dir) {
@@ -1838,7 +2384,7 @@ function Update-FolderChecks($dir) {
 }
 function Show-Screen($name) {
     $scrFolder.Visible = ($name -eq 'folder'); $scrMain.Visible = ($name -eq 'main')
-    $root.Cx = 530; $root.Vice = ($script:isVice -and $name -eq 'folder'); $root.Invalidate()
+    $root.Cx = 530; $root.Vice = $false; $root.Print = $script:isVice; $root.PrintAlpha = $(if ($name -eq 'folder') { if ($script:Cfg.theme -eq 'dark') { 105 } else { 120 } } else { if ($script:Cfg.theme -eq 'dark') { 58 } else { 78 } }); $root.Invalidate()
     if ($name -eq 'folder') { $txtPath.Text = Get-GameDir; Update-FolderChecks $txtPath.Text }
     if ($name -eq 'main') { $lblPath.Text = Get-GameDir }
 }
@@ -1851,6 +2397,7 @@ $btnBrowse.Add_Click({
     })
 $btnContinue.Add_Click({
         [IO.File]::WriteAllText($gameFile, $txtPath.Text, (New-Object Text.UTF8Encoding $false))
+        try { $ae = Get-ActiveBuild; if ($ae) { $ae.game = $txtPath.Text; Write-Builds } } catch {}
         $script:HW = Get-Hardware
         if ($script:firstRun) { $script:firstRun = $false; Apply-Rec; [void](Save-All) }
         Update-RecTab; Show-Screen 'main'; Show-Tab 'rec'
@@ -1868,9 +2415,10 @@ $script:firstRun = $firstRun
 
 # ======================= Inicio =======================
 Update-RecTab
-
+if ($ShotSub -eq 'src') { $script:BSubSel = 'src' }
 
 Apply-Theme
+Refresh-BuildCombo
 try { Sync-Sessions } catch {}
 $chkBackup.Checked = $S.backup
 $S.sub = $(if ($ShotSub) { $ShotSub } else { 'img' })
@@ -1891,8 +2439,8 @@ if ($shot) {
             [Windows.Forms.Application]::DoEvents()
             Set-Content ($Screenshot + '.upd.txt') ("vis=$($pnlUpd.Visible) bounds=$($pnlUpd.Bounds) z=$($form.Controls.GetChildIndex($pnlUpd)) shotscreen=[$ShotScreen] upd=$($null -ne $script:Upd)")
             $pnlUpd.Refresh(); $form.Refresh(); [Windows.Forms.Application]::DoEvents()
-            if ($ShotScreen -eq 'load') { $b2 = New-Object Drawing.Bitmap(1060, 654); $pnlLoad.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 654))); $b2.Save($Screenshot); $form.Close(); return }
-            if ($ShotScreen -eq 'update') { $b2 = New-Object Drawing.Bitmap(1060, 654); $pnlUpd.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 654))); $b2.Save($Screenshot); $form.Close(); return }
+            if ($ShotScreen -eq 'load') { $b2 = New-Object Drawing.Bitmap(1060, 794); $pnlLoad.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 794))); $b2.Save($Screenshot); $form.Close(); return }
+            if ($ShotScreen -eq 'update') { $b2 = New-Object Drawing.Bitmap(1060, 794); $pnlUpd.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 794))); $b2.Save($Screenshot); $form.Close(); return }
             $r = $form.Bounds
             $bmp = New-Object Drawing.Bitmap($r.Width, $r.Height)
             $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $r.Width, $r.Height)))
@@ -1904,4 +2452,4 @@ if ($shot) {
     })
 }if ($env:LARP_SELFTEST) { . $env:LARP_SELFTEST; return }
 try { [void]$form.ShowDialog() }
-catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message + "`r`n" + $_.ScriptStackTrace, 'Larp Launcher - erro', 'OK', 'Error') }
+catch { [void][Windows.Forms.MessageBox]::Show($_.Exception.Message + "`r`n" + $_.ScriptStackTrace, 'Tommy Laucher - erro', 'OK', 'Error') }

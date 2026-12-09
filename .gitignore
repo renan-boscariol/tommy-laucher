@@ -6,3 +6,6 @@ larp-dir.txt
 *.log
 *.err
 _*.png
+*.lnk
+
+builds.json
