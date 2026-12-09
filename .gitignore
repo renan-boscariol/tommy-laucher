@@ -1,0 +1,8 @@
+# Dados locais e pessoais: nao versionar
+backups/
+sessions/
+launcher.json
+larp-dir.txt
+*.log
+*.err
+_*.png
