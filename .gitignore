@@ -16,3 +16,7 @@ builds.json
 # apoio de desenvolvimento (gerador do icone e a imagem 256 px dele): fica local, nao e necessario para usar
 tools/make-icon.ps1
 assets/tommy-laucher-256.png
+
+# Python
+__pycache__/
+*.pyc

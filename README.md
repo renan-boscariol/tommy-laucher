@@ -66,7 +66,7 @@ O `Tommy Laucher.exe` é só um iniciador pequeno: ele abre o `launcher-gui.ps1`
 - Mantenha o `.exe` na mesma pasta do `launcher-gui.ps1` e da pasta `assets\`.
 - O `.exe` não é versionado no repositório; para distribuir, anexe-o a uma Release do GitHub.
 - O arquivo **não tem assinatura digital** (Authenticode), então o Windows SmartScreen pode avisar na primeira execução. Os dados de autoria (produto, empresa e copyright) estão gravados nas propriedades do arquivo.
-- Funciona só no Windows. Não há versão para Linux.
+- O `.exe` é só do Windows. Para Linux, veja [`linux/`](linux/README.md) (scripts Python, sem binário).
 
 ## Segurança e dados
 - Saves, cache, `data\`, `options.ini` e `game-dir.txt` não são sobrescritos na atualização.
