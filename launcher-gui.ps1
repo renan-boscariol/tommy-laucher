@@ -1039,6 +1039,26 @@ function Test-GameDir($d) {
     if (Test-Path (Join-Path $here 'bin\larp.exe')) { [void]$r.Add([pscustomobject]@{ L = 'ok'; T = 'Pacote Larp encontrado (bin\larp.exe)' }) } else { [void]$r.Add([pscustomobject]@{ L = 'err'; T = 'bin\larp.exe não encontrado ao lado do launcher' }) }
     $r.ToArray()
 }
+# tamanho do cache de shaders: ~100 mil arquivos (2-3 s para somar), entao e calculado em segundo plano
+$script:CacheSync = [hashtable]::Synchronized(@{ GB = $null; At = [datetime]::MinValue; Busy = $false })
+$script:CacheShown = [datetime]::MinValue
+function Get-CacheSumGB($dir) { [math]::Round((Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB, 2) }
+function Start-CacheScan {
+    $cache = Join-Path $here 'cache'
+    if ($script:CacheSync.Busy -or -not (Test-Path $cache)) { return }
+    $script:CacheSync.Busy = $true
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript({ param($dir, $sync)
+            try { $sync.GB = [math]::Round((Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB, 2); $sync.At = Get-Date } catch {}
+            $sync.Busy = $false }).AddArgument($cache).AddArgument($script:CacheSync)
+    [void]$ps.BeginInvoke()
+}
+function Get-CacheGB {
+    $c = $script:CacheSync
+    if ($null -eq $c.GB -and $shot) { $c.GB = Get-CacheSumGB (Join-Path $here 'cache'); $c.At = Get-Date }   # modo screenshot: sincrono
+    if ($null -eq $c.GB -or ((Get-Date) - $c.At).TotalMinutes -gt 10) { Start-CacheScan }
+    $c.GB
+}
 function Get-Checks {
     $hw = $script:HW; $rec = $script:Rec; $S = $script:S
     $L = New-Object Collections.ArrayList
@@ -1086,8 +1106,9 @@ function Get-Checks {
     } else { add 'warn' 'Nenhum save em data\ (jogo novo)' }
     $cache = Join-Path $here 'cache'
     if (Test-Path $cache) {
-        $gb = [math]::Round((Get-ChildItem $cache -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB, 2)
-        if ($gb -lt 0.3) { add 'warn' "Cache de shaders pequeno ($gb GB): a 1a abertura demora (30-60 min)" } else { add 'ok' "Cache de shaders: $gb GB" }
+        $gb = Get-CacheGB
+        if ($null -eq $gb) { add 'info' 'Cache de shaders: calculando o tamanho...' }
+        elseif ($gb -lt 0.3) { add 'warn' "Cache de shaders pequeno ($gb GB): a 1a abertura demora (30-60 min)" } else { add 'ok' "Cache de shaders: $gb GB" }
     } else { add 'warn' 'Sem cache: a 1a abertura constrói os shaders (30-60 min)' }
     $log = Get-PlayLog
     if (Test-Path $log) {
@@ -1961,7 +1982,7 @@ function Restore-F10All {
         if ([string]$script:S.f10[$k] -ne $rc) { $script:S.f10[$k] = $rc; $n++ }
     }
     Sync-F10Values; Set-Status; Layout-F10 $w
-    Show-Msg ($(if ($n -eq 0) { 'Tudo já estava no recomendado' } else { "$n opç" + $(if ($n -eq 1) { 'ão voltou' } else { 'ões voltaram' }) + ' ao recomendado: clique em Salvar ou JOGAR' }))
+    Show-Msg ($(if ($n -eq 0) { 'Tudo já estava no recomendado' } else { "$n opç" + $(if ($n -eq 1) { 'ão restaurada' } else { 'ões restauradas' }) + ': clique em Salvar ou JOGAR' }))
 }
 function Get-F10Impact($key) {
     # estimativa do launcher pelo nome da opcao (0 = sem destaque, 1 baixo, 2 medio, 3 alto); nao e medida
@@ -3162,7 +3183,7 @@ $chkBud.Add_CheckedChanged({ if (-not $script:inSync) { $script:S.bdef = $chkBud
 $txtFilter.Add_TextChanged({ if ($script:S.sub -ne 'basic' -and $script:F10Items[$script:S.sub].Count -gt 0) { Layout-F10 $script:S.sub } })
 $script:firstRun = $firstRun
 
-$btnChkRe.Add_Click({ $script:PadTxt = $null; [void](Update-Checks) })
+$btnChkRe.Add_Click({ $script:PadTxt = $null; $script:CacheSync.GB = $null; [void](Update-Checks) })
 $chkOnly.Add_CheckedChanged({ [void](Update-Checks) })
 $btnChkCopy.Add_Click({
     try {
@@ -3184,6 +3205,16 @@ try { Sync-Sessions } catch {}
 $chkBackup.Checked = $S.backup
 $S.sub = $(if ($ShotSub) { $ShotSub } else { 'img' })
 Sync-All
+if (-not $shot) {
+    Start-CacheScan
+    $script:cacheTimer = New-Object Windows.Forms.Timer; $script:cacheTimer.Interval = 1500
+    $script:cacheTimer.Add_Tick({
+            if ($script:CacheSync.At -gt $script:CacheShown) {
+                $script:CacheShown = $script:CacheSync.At
+                try { if ($script:S.tab -eq 'check') { [void](Update-Checks) } elseif ($script:S.tab -eq 'rec') { Update-Hero } } catch {}
+            } })
+    $script:cacheTimer.Start()
+}
 $gdOk = (Test-Path (Join-Path (Get-GameDir) 'game_scarlett_master.exe'))
 $screen = if ($shot) { $(if ($ShotScreen -and $ShotScreen -ne 'update') { $ShotScreen } else { 'main' }) } elseif ($firstRun -or -not $gdOk) { 'folder' } else { 'main' }
 Show-Screen $screen
