@@ -4,6 +4,19 @@ Launcher gráfico para Windows (builds AMD e NVIDIA). Ele fica ao lado da pasta 
 
 > Projeto independente. Este repositório **não contém** o programa nem arquivos do jogo.
 
+## Capturas de tela
+
+<p align="center">
+  <img src="docs/screenshots/inicio.png" alt="Início: status do PC, perfis de qualidade e última sessão (tema escuro)" width="760">
+</p>
+
+| | |
+|---|---|
+| ![Gráficos: ajustes básicos, estado detectado e configuração efetiva](docs/screenshots/graficos.png) | ![Gráficos: opções do menu F10 com busca, filtros e impacto estimado em fps](docs/screenshots/graficos-f10.png) |
+| **Gráficos · Básico:** modo, fps, stream budget, estado detectado e a configuração que será gravada. | **Gráficos · Jogo (F10):** busca, filtros, destaque das opções alteradas e impacto estimado em fps. |
+| ![Desempenho: nota, metas, sugestões e histórico de sessões](docs/screenshots/desempenho.png) | ![Início no tema claro](docs/screenshots/inicio-claro.png) |
+| **Desempenho:** nota de 0 a 10, metas de fps, sugestões que podem ser aplicadas e histórico com gráfico. | **Tema claro:** o mesmo layout, com paleta própria. |
+
 ## Requisitos
 - Windows 10/11 com Windows PowerShell 5.1 (já vem no sistema).
 - O programa já instalado (pacote FULL extraído) e a pasta do jogo configurada.
