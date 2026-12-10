@@ -53,6 +53,9 @@ public class LxCard : Panel
     public Color Fill = Color.White;
     public Color Border = Color.Gray;
     public bool Outline = true;
+    public Color Fill2 = Color.Empty;
+    public bool Mark = false;
+    public Color MarkColor = Color.HotPink;
     public LxCard()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -60,15 +63,24 @@ public class LxCard : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(LxUtil.Backdrop(this));
+        if (Parent != null)
+        {
+            // pinta o fundo REAL do pai (degrade incluso) nos cantos arredondados, em vez de uma cor solida
+            var st = g.Save();
+            g.TranslateTransform(-Left, -Top);
+            InvokePaintBackground(Parent, new PaintEventArgs(g, Bounds));
+            g.Restore(st);
+        }
+        else g.Clear(LxUtil.Backdrop(this));
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
         using (var p = LxUtil.Round(r, Radius))
-        using (var b = new SolidBrush(Fill))
         {
-            g.FillPath(b, p);
+            if (!Fill2.IsEmpty) { using (var lb = new LinearGradientBrush(r, Fill, Fill2, 35f)) g.FillPath(lb, p); }
+            else { using (var b = new SolidBrush(Fill)) g.FillPath(b, p); }
             if (Outline) using (var pen = new Pen(Border)) g.DrawPath(pen, p);
         }
+        if (Mark && Height > 2 * Radius + 4) using (var mb = new SolidBrush(MarkColor)) g.FillRectangle(mb, 1, Radius, 3, Height - 1 - 2 * Radius);
     }
 }
 
@@ -78,6 +90,7 @@ public class LxButton : Control
     public int Radius = 8;
     public int BorderWidth = 1;
     public bool Selected = false;
+    public string Sub = "";
     public bool LeftAlign = false;
     bool over, down;
     public LxButton()
@@ -106,7 +119,7 @@ public class LxButton : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
         Color f = Fill;
-        if (!Enabled) f = LxUtil.Blend(Fill, bd, 0.55);
+        if (!Enabled) f = LxUtil.Blend(Fill, bd, 0.40);
         else if (down) f = LxUtil.Blend(Hover, Color.Black, 0.12);
         else if (over) f = Hover;
         using (var p = LxUtil.Round(r, Radius))
@@ -122,11 +135,21 @@ public class LxButton : Control
             if (BorderWidth > 0) using (var pen = new Pen(Border, BorderWidth)) g.DrawPath(pen, p);
         }
         if (!Bar.IsEmpty) using (var b = new SolidBrush(Bar)) g.FillRectangle(b, 0, 7, 3, Height - 14);
-        var tf = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | (LeftAlign ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
         int pad = LeftAlign ? 14 : 2;
-        var tr = new Rectangle(pad, 0, Width - pad - 2, Height);
-        TextRenderer.DrawText(g, Text, Font, tr, Enabled ? Fore : LxUtil.Blend(Fore, bd, 0.5), tf);
-        if (Focused)
+        bool hasSub = !string.IsNullOrEmpty(Sub);
+        var tr = new RectangleF(pad, 0, hasSub ? (int)(Width * 0.58) - pad : Width - pad - 2, Height);
+        using (var sfm = new StringFormat(StringFormatFlags.NoWrap) { Alignment = LeftAlign ? StringAlignment.Near : StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, HotkeyPrefix = System.Drawing.Text.HotkeyPrefix.None })
+        using (var tbr = new SolidBrush(Enabled ? Fore : LxUtil.Blend(Fore, bd, 0.28)))
+            g.DrawString(Text, Font, tbr, tr, sfm);
+        if (hasSub)
+        {
+            using (var sf = new Font(Font.FontFamily, Math.Max(6f, Font.Size - 1.6f), FontStyle.Regular))
+            using (var sfm2 = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, HotkeyPrefix = System.Drawing.Text.HotkeyPrefix.None })
+            using (var sbr = new SolidBrush(Enabled ? LxUtil.Blend(Fore, bd, 0.25) : LxUtil.Blend(Fore, bd, 0.6)))
+                g.DrawString(Sub, sf, sbr, new RectangleF(Width * 0.5f, 0, Width * 0.5f - 14, Height), sfm2);
+        }
+        if (Focused && ShowFocusCues)
         {
             using (var pen = new Pen(Fore) { DashStyle = DashStyle.Dot })
             using (var p = LxUtil.Round(new Rectangle(2, 2, Width - 5, Height - 5), Math.Max(2, Radius - 2))) g.DrawPath(pen, p);
@@ -148,6 +171,7 @@ public class LxBg : Panel
     public int SunRad = 118, HorizonOff = 70;
     public bool BigPalms = false;
     public Color PalmCol = Color.Black;
+    public Color GroundCol = Color.Black;
     public LxBg()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -162,14 +186,25 @@ public class LxBg : Panel
         if (Vice) DrawSun(g, r);
         if (BigPalms) DrawBigPalms(g, r);
     }
+    void BigPalm(Graphics g, float wantX, float baseY, float h)
+    {
+        float half = h * 0.70f + 4f;
+        float bx = Math.Max(half - h * 0.10f, Math.Min(Width - half - h * 0.10f, wantX));
+        Palm(g, bx, baseY, h, PalmCol);
+    }
     void DrawBigPalms(Graphics g, Rectangle r)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        int sv = PrintAlpha; PrintAlpha = 220;
-        int hz = r.Height - HorizonOff;
-        Palm(g, r.Width * 0.16f, hz + 46, r.Height * 0.62f, PalmCol);
-        Palm(g, r.Width * 0.86f, hz + 50, r.Height * 0.50f, PalmCol);
-        Palm(g, r.Width * 0.60f, hz + 40, r.Height * 0.28f, PalmCol);
+        int sv = PrintAlpha; PrintAlpha = 230;
+        float baseY = r.Height - 2f;
+        float limit = (baseY - 8f) / 1.68f;
+        float h1 = Math.Min(Math.Min(r.Height * 0.56f, limit), r.Width * 0.40f / 0.70f);
+        BigPalm(g, r.Width * 0.26f, baseY, h1);
+        if (r.Width >= 190)
+        {
+            BigPalm(g, r.Width * 0.78f, baseY, h1 * 0.72f);
+            if (r.Width >= 300) BigPalm(g, r.Width * 0.60f, baseY, h1 * 0.46f);
+        }
         PrintAlpha = sv;
     }
     protected override void OnPaint(PaintEventArgs e) { }
@@ -264,17 +299,19 @@ public class LxBg : Panel
             cb.Positions = new float[] { 0f, 0.55f, 1f };
             lb.InterpolationColors = cb;
             g.FillEllipse(lb, sunRect);
-        }        using (var sb = new SolidBrush(ColBottom))
+        }
         {
             int y = cy + 10, h = 3;
-            while (y < horizon) { g.FillRectangle(sb, cx - rad - 2, y, rad * 2 + 4, h); y += h + 7; h += 2; }
+            while (y < horizon) { using (var sb = new SolidBrush(LxUtil.Blend(ColTop, ColBottom, Math.Min(1.0, (double)y / Math.Max(1, r.Height))))) g.FillRectangle(sb, cx - rad - 2, y, rad * 2 + 4, h); y += h + Math.Max(3, rad / 10); h += 1 + rad / 40; }
         }
         g.Restore(state);
-        using (var pen = new Pen(Color.FromArgb(Math.Min(255, SunAlpha + 60), GridCol), 1.2f))
+        using (var gb = new SolidBrush(GroundCol)) g.FillRectangle(gb, 0, horizon, r.Width, r.Height - horizon);
+        using (var pen = new Pen(Color.FromArgb(220, GridCol), 1.2f))
         {
-            int[] hy = new int[] { 0, 12, 27, 45, 66 };
-            foreach (int d in hy) { int yy = horizon + d; if (yy < r.Height) g.DrawLine(pen, 0, yy, r.Width, yy); }
-            for (int i = -9; i <= 9; i++) g.DrawLine(pen, cx, horizon, cx + i * 110, r.Height);
+            g.DrawLine(pen, 0, horizon, r.Width, horizon);
+            double[] hy = new double[] { 0.20, 0.45, 0.72 };
+            foreach (double d in hy) { int yy = horizon + (int)(HorizonOff * d); if (yy < r.Height) g.DrawLine(pen, 0, yy, r.Width, yy); }
+            for (int i = -9; i <= 9; i++) g.DrawLine(pen, cx, horizon, cx + i * Math.Max(40, r.Width / 5), r.Height);
         }
     }
 }
@@ -332,10 +369,292 @@ public class LxStrip : Control
     }
 }
 
+public class LxLabel : Label
+{
+    public LxLabel() { UseCompatibleTextRendering = true; SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        base.OnPaint(e);
+    }
+}
+
+public class LxLink : LinkLabel
+{
+    public LxLink() { UseCompatibleTextRendering = true; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        base.OnPaint(e);
+    }
+}
+
+public class LxCheck : Control
+{
+    public Color Fore = Color.White, Box = Color.Black, BoxBorder = Color.Gray, Accent = Color.HotPink, AccentFore = Color.Black;
+    bool chk;
+    public event EventHandler CheckedChanged;
+    public LxCheck()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        Cursor = Cursors.Hand; TabStop = true;
+    }
+    public bool Checked { get { return chk; } set { if (chk != value) { chk = value; Invalidate(); if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty); } } }
+    protected override void OnClick(EventArgs e) { Checked = !Checked; base.OnClick(e); }
+    protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) { Checked = !Checked; e.Handled = true; } base.OnKeyDown(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        if (Parent != null) { var st = g.Save(); g.TranslateTransform(-Left, -Top); InvokePaintBackground(Parent, new PaintEventArgs(g, Bounds)); g.Restore(st); }
+        else g.Clear(LxUtil.Backdrop(this));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int s = 18, y = (Height - s) / 2;
+        var r = new Rectangle(1, y, s, s);
+        using (var p = LxUtil.Round(r, 5))
+        {
+            using (var b = new SolidBrush(chk ? Accent : Box)) g.FillPath(b, p);
+            using (var pen = new Pen(chk ? Accent : BoxBorder, 1.4f)) g.DrawPath(pen, p);
+        }
+        if (chk) using (var pen = new Pen(AccentFore, 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            g.DrawLines(pen, new PointF[] { new PointF(r.X + 4.5f, r.Y + 9.5f), new PointF(r.X + 7.8f, r.Y + 12.8f), new PointF(r.X + 13.8f, r.Y + 5.8f) });
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+        using (var b = new SolidBrush(Fore)) g.DrawString(Text, Font, b, new RectangleF(s + 9, 0, Width - s - 9, Height), sf);
+        if (Focused && ShowFocusCues) using (var pen = new Pen(Accent) { DashStyle = DashStyle.Dot }) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+    }
+}
+
+public class LxMenuRenderer : ToolStripRenderer
+{
+    public Color Back = Color.Black, Fore = Color.White, Hot = Color.HotPink, HotFore = Color.Black, Sel = Color.DimGray, Border = Color.Gray;
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { using (var b = new SolidBrush(Back)) e.Graphics.FillRectangle(b, e.AffectedBounds); }
+    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { using (var p = new Pen(Border)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1); }
+    protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+    {
+        var mi = e.Item as ToolStripMenuItem;
+        bool cur = mi != null && mi.Checked;
+        if (!e.Item.Selected && !cur) return;
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new Rectangle(4, 1, e.Item.Width - 8, e.Item.Height - 2);
+        using (var p = LxUtil.Round(r, 6)) using (var b = new SolidBrush(e.Item.Selected ? Hot : Sel)) e.Graphics.FillPath(b, p);
+    }
+    protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) { }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        using (var b = new SolidBrush(e.Item.Selected ? HotFore : Fore))
+        using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            e.Graphics.DrawString(e.Text, e.TextFont, b, new RectangleF(14, 0, e.Item.Width - 22, e.Item.Height), sf);
+    }
+}
+
+public class LxCombo : Control
+{
+    public System.Collections.ArrayList Items = new System.Collections.ArrayList();
+    public Color Fill = Color.Black, Fore = Color.White, Border = Color.Gray, Hover = Color.DimGray, Arrow = Color.White;
+    public LxMenuRenderer Renderer = new LxMenuRenderer();
+    public int DropDownWidth = 0, ItemHeight = 20;
+    int sel = -1; bool over;
+    public event EventHandler SelectedIndexChanged;
+    public LxCombo()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        Cursor = Cursors.Hand; TabStop = true;
+    }
+    public int SelectedIndex
+    {
+        get { return sel; }
+        set { int v = (value >= 0 && value < Items.Count) ? value : -1; if (v != sel) { sel = v; Invalidate(); if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty); } }
+    }
+    public object SelectedItem { get { return sel >= 0 && sel < Items.Count ? Items[sel] : null; } set { SelectedIndex = value == null ? -1 : Items.IndexOf(value); } }
+    public override string Text { get { var o = SelectedItem; return o == null ? "" : o.ToString(); } set { } }
+    protected override void OnMouseEnter(EventArgs e) { over = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { over = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Down && sel < Items.Count - 1) { SelectedIndex = sel + 1; e.Handled = true; }
+        else if (e.KeyCode == Keys.Up && sel > 0) { SelectedIndex = sel - 1; e.Handled = true; }
+        else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space || (e.Alt && e.KeyCode == Keys.Down)) { OpenList(); e.Handled = true; }
+        base.OnKeyDown(e);
+    }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); if (e.Button == MouseButtons.Left) OpenList(); }
+    public void OpenList()
+    {
+        if (!Enabled || Items.Count == 0) return;
+        var m = new ContextMenuStrip();
+        m.Renderer = Renderer; m.ShowImageMargin = false; m.ShowCheckMargin = false; m.Font = Font; m.Padding = new Padding(0, 4, 0, 4);
+        int w = Math.Max(Width, DropDownWidth);
+        for (int i = 0; i < Items.Count; i++)
+        {
+            var it = new ToolStripMenuItem(Items[i].ToString());
+            it.AutoSize = false; it.Size = new Size(w - 2, Math.Max(ItemHeight + 8, Font.Height + 12)); it.Checked = (i == sel); it.Tag = i;
+            it.Click += (s, a) => { SelectedIndex = (int)((ToolStripMenuItem)s).Tag; };
+            m.Items.Add(it);
+        }
+        m.Closed += (s, a) => { var cm = (ContextMenuStrip)s; BeginInvoke(new Action(() => cm.Dispose())); };
+        m.Show(this, new Point(0, Height + 2));
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; Color bd = LxUtil.Backdrop(this); g.Clear(bd);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new Rectangle(0, 0, Width - 1, Height - 1);
+        Color f = !Enabled ? LxUtil.Blend(Fill, bd, 0.5) : (over ? Hover : Fill);
+        using (var p = LxUtil.Round(r, 8))
+        {
+            using (var b = new SolidBrush(f)) g.FillPath(b, p);
+            using (var pen = new Pen(Focused ? Arrow : Border)) g.DrawPath(pen, p);
+        }
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        Color fc = Enabled ? Fore : LxUtil.Blend(Fore, bd, 0.5);
+        using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+        using (var b = new SolidBrush(fc)) g.DrawString(Text, Font, b, new RectangleF(10, 0, Width - 38, Height), sf);
+        float cx = Width - 16, cy = Height / 2f;
+        using (var pen = new Pen(Enabled ? Arrow : fc, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            g.DrawLines(pen, new PointF[] { new PointF(cx - 4.5f, cy - 2f), new PointF(cx, cy + 2.5f), new PointF(cx + 4.5f, cy - 2f) });
+    }
+}
+
+public class LxInner : Panel
+{
+    public LxInner() { SetStyle(ControlStyles.OptimizedDoubleBuffer, true); }
+    protected override void SetVisibleCore(bool value) { base.SetVisibleCore(value); if (Parent != null && Parent.Visible != value) Parent.Visible = value; }
+}
+
+public class LxVBar : Control
+{
+    public Color Track = Color.FromArgb(20, 255, 255, 255), Thumb = Color.Gray, ThumbHot = Color.White;
+    public LxScrollHost Host;
+    int total = 1, view = 1, pos = 0; bool hot, drag; int dragOff;
+    public LxVBar() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
+    public void Set(int t, int v, int p) { if (t != total || v != view || p != pos) { total = Math.Max(1, t); view = Math.Max(1, v); pos = Math.Max(0, p); Invalidate(); } }
+    Rectangle ThumbRect()
+    {
+        int h = Math.Max(36, (int)((long)Height * view / total));
+        int range = Math.Max(1, total - view);
+        int y = (int)((long)(Height - h) * pos / range);
+        return new Rectangle(0, y, Width, h);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        var t = ThumbRect();
+        if (t.Contains(e.Location)) { drag = true; dragOff = e.Y - t.Y; }
+        else if (Host != null) Host.ScrollTo(pos + (e.Y < t.Y ? -view : view));
+        base.OnMouseDown(e);
+    }
+    protected override void OnMouseUp(MouseEventArgs e) { drag = false; base.OnMouseUp(e); }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (drag && Host != null)
+        {
+            var t = ThumbRect(); int free = Math.Max(1, Height - t.Height);
+            Host.ScrollTo((int)((long)(e.Y - dragOff) * Math.Max(1, total - view) / free));
+        }
+        base.OnMouseMove(e);
+    }
+    protected override void OnMouseWheel(MouseEventArgs e) { if (Host != null) Host.ScrollTo(pos - e.Delta); base.OnMouseWheel(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(LxUtil.Backdrop(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var p = LxUtil.Round(new Rectangle(1, 0, Width - 3, Height - 1), (Width - 3) / 2)) using (var b = new SolidBrush(Track)) g.FillPath(b, p);
+        var t = ThumbRect();
+        using (var p = LxUtil.Round(new Rectangle(1, t.Y, Width - 3, t.Height - 1), (Width - 3) / 2)) using (var b = new SolidBrush(hot || drag ? ThumbHot : Thumb)) g.FillPath(b, p);
+    }
+}
+
+public class LxScrollHost : Panel
+{
+    public LxInner Inner = new LxInner();
+    public LxVBar Bar = new LxVBar();
+    Timer tm = new Timer();
+    public LxScrollHost()
+    {
+        Inner.AutoScroll = true; Controls.Add(Inner);
+        Bar.Host = this; Controls.Add(Bar); Bar.BringToFront();
+        tm.Interval = 80; tm.Tick += (s, e) => Sync(); tm.Start();
+    }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Inner.SetBounds(0, 0, Width + SystemInformation.VerticalScrollBarWidth, Height); Bar.SetBounds(Width - 10, 4, 8, Height - 8); }
+    public void ScrollTo(int y) { Inner.AutoScrollPosition = new Point(0, Math.Max(0, y)); Sync(); }
+    public void Sync()
+    {
+        if (!Visible || !Inner.IsHandleCreated) return;
+        int total = Inner.DisplayRectangle.Height, view = Inner.ClientSize.Height, p = -Inner.AutoScrollPosition.Y;
+        bool need = total > view + 2;
+        if (Bar.Visible != need) Bar.Visible = need;
+        if (need) Bar.Set(total, view, p);
+    }
+}
+
+public class LxPill : Control
+{
+    public Color Fill = Color.DimGray, Fore = Color.White, Dot = Color.Empty;
+    public LxPill() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
+    public void AutoWidth()
+    {
+        using (var g = CreateGraphics()) { g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; var sz = g.MeasureString(Text, Font); Width = (int)Math.Ceiling(sz.Width) + (Dot.IsEmpty ? 22 : 34); }
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(LxUtil.Backdrop(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var p = LxUtil.Round(new Rectangle(0, 0, Width - 1, Height - 1), (Height - 1) / 2)) using (var b = new SolidBrush(Fill)) g.FillPath(b, p);
+        int tx = 11;
+        if (!Dot.IsEmpty) { using (var b = new SolidBrush(Dot)) g.FillEllipse(b, 11, Height / 2f - 4f, 8, 8); tx = 24; }
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+        using (var b = new SolidBrush(Fore)) g.DrawString(Text, Font, b, new RectangleF(tx, 0, Width - tx, Height), sf);
+    }
+}
+
+public class LxForm : Form
+{
+    // evita restos de tela (ghosting) ao trocar de tela/aba: a janela inteira passa a ser pintada em buffer unico
+    protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x02000000; return cp; } }
+}
+
+public class LxSpark : Control
+{
+    public double[] Vals = new double[0];
+    public double Target = 0;
+    public Color Ok = Color.LightGreen, Warn = Color.Orange, Line = Color.Gray, Grid = Color.DimGray;
+    public LxSpark() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(LxUtil.Backdrop(this)); g.SmoothingMode = SmoothingMode.AntiAlias;
+        int n = Vals.Length; if (n < 2) return;
+        double lo = Target, hi = Target;
+        for (int i = 0; i < n; i++) { if (Vals[i] < lo) lo = Vals[i]; if (Vals[i] > hi) hi = Vals[i]; }
+        lo -= 2; hi += 2; double rng = hi - lo; if (rng < 1) rng = 1;
+        float pad = 6f, w = Width - 2 * pad, h = Height - 2 * pad;
+        Func<double, float> Y = v => pad + h - (float)((v - lo) / rng) * h;
+        using (var gp = new Pen(Grid, 1f) { DashStyle = DashStyle.Dash }) g.DrawLine(gp, pad, Y(Target), Width - pad, Y(Target));
+        var pts = new PointF[n];
+        for (int i = 0; i < n; i++) pts[i] = new PointF(pad + w * i / (n - 1), Y(Vals[i]));
+        using (var lp = new Pen(Line, 1.5f)) g.DrawLines(lp, pts);
+        for (int i = 0; i < n; i++) using (var b = new SolidBrush(Vals[i] >= Target ? Ok : Warn)) g.FillEllipse(b, pts[i].X - 3f, pts[i].Y - 3f, 6f, 6f);
+    }
+}
+
+public static class LxFontLoad
+{
+    [System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern int AddFontResourceEx(string f, uint fl, IntPtr r);
+}
+
 '@
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition $cs
 
 $lxDir = Split-Path -Parent $MyInvocation.MyCommand.Path   # pasta do launcher (launcher.json, backups)
+# fontes do tema (Sora e Pacifico): carregadas só para este processo, nada é instalado no Windows
+$script:Pfc = New-Object Drawing.Text.PrivateFontCollection; $script:FamMap = @{}
+$fontDir = Join-Path $lxDir 'assets\fonts'
+if (Test-Path $fontDir) {
+    foreach ($ff in (Get-ChildItem $fontDir -Filter *.ttf)) { try { [void][LxFontLoad]::AddFontResourceEx($ff.FullName, 0x10, [IntPtr]::Zero); $script:Pfc.AddFontFile($ff.FullName) } catch {} }
+    foreach ($fm in $script:Pfc.Families) { $script:FamMap[$fm.Name] = $fm }
+}
 $here = $lxDir                                              # pasta do Larp (options.ini, bin, data, cache...)
 $script:SelfPath = $MyInvocation.MyCommand.Path
 $ldf = Join-Path $lxDir 'larp-dir.txt'
@@ -372,9 +691,9 @@ function Col($hex) { [Drawing.ColorTranslator]::FromHtml($hex) }
 
 # ======================= Paletas =======================
 $PAL = [ordered]@{
-    tommy = @{ label = 'Tommy (Vice City)'; sw1 = '#ff4fa3'; sw2 = '#19e0c4'
-        dark  = @{ win = '#07213a'; win2 = '#0b4a57'; side = '#051a2e'; card = '#0d3348'; bd = '#1b5a73'; bd2 = '#2a7a94'; ctl = '#0f3d52'; tx = '#fff6ee'; tx2 = '#9fdcd6'; acc = '#ff4fa3'; accfg = '#2a0418'; hover = '#14506a'; ok = '#5df2d6'; warn = '#ffd166'; s1 = '#ff4fa3'; s2 = '#ff9f45'; s3 = '#ffd166'; s4 = '#19e0c4'; sun1 = '#ffd166'; sun2 = '#ff4fa3'; sun3 = '#7a3dff'; grid = '#ff4fa3'; print1 = '#ff6fb5'; print2 = '#ffd166'; print3 = '#19e0c4'; hdr1 = '#0b7f8a'; hdr2 = '#19c9b4' }
-        light = @{ win = '#fff8f2'; win2 = '#ffe1ee'; side = '#ffeaf3'; card = '#ffffff'; bd = '#f6c6dc'; bd2 = '#e89bbd'; ctl = '#ffffff'; tx = '#3a0f2a'; tx2 = '#8a4a6a'; acc = '#d6246e'; accfg = '#ffffff'; hover = '#ffd3e6'; ok = '#0a8f6a'; warn = '#a05a00'; s1 = '#ff4fa3'; s2 = '#ff9f45'; s3 = '#ffd166'; s4 = '#19b8a6'; sun1 = '#ffd166'; sun2 = '#ff4fa3'; sun3 = '#7a3dff'; grid = '#d6246e'; print1 = '#ff8cc0'; print2 = '#ff9f45'; print3 = '#19b8a6'; hdr1 = '#19b8a6'; hdr2 = '#7fe9d9' } }
+    tommy = @{ label = 'Tommy (Vice City)'; sw1 = '#ff4fa3'; sw2 = '#7ff0dd'
+        dark  = @{ win = '#052b2f'; win2 = '#0b4a54'; side = '#042126'; card = '#073a40'; bd = '#14707a'; bd2 = '#2a9aa4'; ctl = '#0a454d'; tx = '#fff6ee'; tx2 = '#c2ebe5'; acc = '#ff4fa3'; accfg = '#2a0418'; hover = '#0d5560'; ok = '#7ff0dd'; warn = '#ffd166'; s1 = '#ff4fa3'; s2 = '#ff9f45'; s3 = '#ffd166'; s4 = '#7ff0dd'; sun1 = '#ffd166'; sun2 = '#ff4fa3'; sun3 = '#ff9f45'; grid = '#7ff0dd'; print1 = '#ff6fb5'; print2 = '#ffd166'; print3 = '#19e0c4'; hdr1 = '#042126'; hdr2 = '#073a40'; sky1 = '#150a3a'; sky2 = '#8a2478'; ground = '#0a1630'; palm = '#070418'; hero1 = '#0e5560'; hero2 = '#073a40' }
+        light = @{ win = '#f1fbf9'; win2 = '#d5f1ec'; side = '#e2f5f1'; card = '#ffffff'; bd = '#bfe3dc'; bd2 = '#8fcfc5'; ctl = '#ffffff'; tx = '#052b2f'; tx2 = '#3d6f73'; acc = '#d6246e'; accfg = '#ffffff'; hover = '#cdeee8'; ok = '#0a8f6a'; warn = '#a05a00'; s1 = '#ff4fa3'; s2 = '#ff9f45'; s3 = '#ffd166'; s4 = '#19b8a6'; sun1 = '#ffd166'; sun2 = '#ff4fa3'; sun3 = '#ff9f45'; grid = '#0a8f86'; print1 = '#ff8cc0'; print2 = '#ff9f45'; print3 = '#19b8a6'; hdr1 = '#0b6f7a'; hdr2 = '#19b8a6'; sky1 = '#2a1170'; sky2 = '#ff5fa8'; ground = '#2a1048'; palm = '#1a0838'; hero1 = '#ffffff'; hero2 = '#dff3ef' } }
 }
 
 # ======================= Hardware =======================
@@ -506,6 +825,92 @@ function Tr($v) { if ($script:TRV.ContainsKey($v)) { $script:TRV[$v] } else { $v
 $script:TrRev = @{}; foreach ($k in $TRV.Keys) { $script:TrRev[$TRV[$k]] = $k }
 function TrBack($v) { if ($script:TrRev.ContainsKey($v)) { $script:TrRev[$v] } else { $v } }
 
+# traducao (pt-BR) dos rotulos e descricoes das opcoes do settings.ini que o jogo traz em ingles
+$script:IniPt = @{
+    desired_fps = @('Taxa de quadros desejada', 'Taxa que o jogo mantém ao lado do limite; nenhum leitor dela foi encontrado.')
+    directional_shadow_quality = @('Qualidade da sombra do sol', 'Qualidade das sombras do sol.')
+    global_illumination_quality = @('Qualidade da iluminação global', 'Qualidade da iluminação global.')
+    graphics_quality_preset = @('Predefinição de qualidade', 'Número da predefinição gráfica do jogo; nenhum leitor dela foi encontrado.')
+    lighting_quality = @('Qualidade da iluminação', 'Qualidade da iluminação.')
+    local_shadow_quality = @('Qualidade das sombras locais', 'Qualidade das sombras das luzes locais.')
+    mirror_quality = @('Qualidade dos espelhos', 'Qualidade dos reflexos nos espelhos.')
+    particle_quality = @('Qualidade das partículas', 'Qualidade das partículas.')
+    reflection_quality = @('Qualidade dos reflexos', 'Qualidade dos reflexos.')
+    subsurface_scatter_quality = @('Espalhamento subsuperficial', 'Qualidade do espalhamento sob a superfície (pele e similares).')
+    tessellation = @('Tesselação', 'Nível de tesselação.')
+    texture_quality = @('Qualidade das texturas', 'Qualidade das texturas; nenhum leitor dela foi encontrado.')
+    volumetrics_quality = @('Qualidade volumétrica', 'Qualidade dos efeitos volumétricos (névoa, feixes de luz).')
+    water_quality = @('Qualidade da água', 'Qualidade da água.')
+    async_compute_enabled = @('Computação assíncrona', 'Deixa o jogo usar a fila de computação assíncrona.')
+    alpha_transmission = @('Luz através de superfícies finas', 'Qualidade da luz que atravessa superfícies finas (folhas, tecido).')
+    bvh_quality = @('Qualidade das estruturas de ray tracing', 'Qualidade das estruturas usadas no ray tracing.')
+    damage_models_enabled = @('Modelos de dano', 'Modelos de dano de veículos e objetos.')
+    decal_quality = @('Qualidade dos decalques', 'Qualidade dos decalques.')
+    decoration_texture_shift = @('Redução das texturas de decoração', 'Resolução das texturas de decoração, como deslocamento de potência de dois para baixo.')
+    deepsurface_quality = @('Qualidade de superfícies profundas', 'Qualidade de superfícies profundas (neve, lama e areia que se deformam).')
+    directional_screen_space_shadow_quality = @('Sombras do sol no espaço da tela', 'Qualidade das sombras do sol calculadas no espaço da tela.')
+    fur_display_quality = @('Qualidade dos pelos', 'Qualidade dos pelos.')
+    grass_lod = @('Distância de detalhe da grama', 'Escala da distância de detalhe da grama.')
+    hair_gpu_memory_budget = @('Memória dos cabelos', 'Orçamento de memória dos cabelos na placa de vídeo.')
+    hair_simulation_quality = @('Simulação de cabelo', 'Qualidade da simulação dos cabelos.')
+    object_detail_distance = @('Distância de detalhe dos objetos', 'Escala da distância de detalhe dos objetos.')
+    texture_distance_all = @('Distância de textura, todas', 'Escala da distância de detalhe, todas as texturas.')
+    texture_distance_high_mat = @('Distância de textura, mat. alto', 'Escala da distância de detalhe, materiais de alto detalhe.')
+    texture_distance_medium_mat = @('Distância de textura, mat. médio', 'Escala da distância de detalhe, materiais de detalhe médio.')
+    texture_distance_low_mat = @('Distância de textura, mat. baixo', 'Escala da distância de detalhe, materiais de baixo detalhe.')
+    texture_distance_buildings = @('Distância de textura, prédios', 'Escala da distância de detalhe, prédios.')
+    texture_distance_objects = @('Distância de textura, objetos', 'Escala da distância de detalhe, objetos.')
+    texture_distance_hd_models = @('Distância de textura, modelos HD', 'Escala da distância de detalhe, modelos de alto detalhe.')
+    texture_distance_lone_hd = @('Distância de textura, HD isolado', 'Escala da distância de detalhe, modelos de alto detalhe sem modelo pai.')
+    texture_distance_distant = @('Distância de textura, distantes', 'Escala da distância de detalhe, modelos distantes.')
+    texture_distance_far_1 = @('Distância de textura, longe 1', 'Escala da distância de detalhe, modelos longe, nível 1.')
+    texture_distance_far_2 = @('Distância de textura, longe 2', 'Escala da distância de detalhe, modelos longe, nível 2.')
+    texture_distance_far_3 = @('Distância de textura, longe 3', 'Escala da distância de detalhe, modelos longe, nível 3.')
+    texture_distance_far_4 = @('Distância de textura, longe 4', 'Escala da distância de detalhe, modelos longe, nível 4.')
+    small_cull_threshold = @('Tamanho mínimo de objeto pequeno', 'Tamanho abaixo do qual objetos pequenos não são desenhados.')
+    texture_upgrades_a_frame = @('Melhorias de textura por quadro', 'Máximo de melhorias de detalhe de textura que o carregador faz por quadro.')
+    texture_streaming_quality = @('Qualidade do streaming de texturas', 'Qualidade do carregamento de texturas.')
+    lens_flares_screen_res_div_exponent = @('Resolução do lens flare', 'Resolução do lens flare, como divisão da tela por potência de dois.')
+    people_texture_limit = @('Limite de textura de pessoas', 'Maior qualidade de textura das pessoas.')
+    people_props_texture_limit = @('Limite de textura de acessórios', 'Maior qualidade de textura dos acessórios das pessoas.')
+    pom_quality = @('Qualidade do parallax occlusion', 'Qualidade do parallax occlusion mapping.')
+    rt_directional_shadows = @('Sombras do sol com ray tracing', 'Sombras do sol calculadas com ray tracing.')
+    rt_local_shadows = @('Sombras locais com ray tracing', 'Sombras das luzes locais calculadas com ray tracing.')
+    rt_lod_light_shadows = @('Luzes distantes com ray tracing', 'Sombras das luzes distantes calculadas com ray tracing.')
+    rt_dynamic_shadows = @('Sombras em movimento com ray tracing', 'Sombras de objetos em movimento calculadas com ray tracing.')
+    shadow_alpha_shadow_quality = @('Qualidade de sombras translúcidas', 'Qualidade das sombras de superfícies translúcidas.')
+    shadow_alpha_tinted_shadows = @('Sombras translúcidas coloridas', 'Sombras coloridas de superfícies translúcidas.')
+    shadow_grass_shadows = @('Sombras da grama', 'Qualidade das sombras da grama.')
+    shadow_long_shadows = @('Sombras longas', 'Sombras longas.')
+    shadow_particle_shadows = @('Sombras de partículas', 'Sombras das partículas.')
+    shadow_soft_shadows = @('Sombras suaves', 'Sombras suaves.')
+    sharpen_intensity = @('Intensidade de nitidez (avanç.)', 'Segunda intensidade de nitidez, da parte avançada; nenhum leitor dela foi encontrado.')
+    ssro_sample_count = @('Amostras no espaço da tela', 'Amostras do reflexo e da oclusão no espaço da tela.')
+    transfer_queues_enabled = @('Filas de transferência', 'Deixa o jogo usar as filas de transferência.')
+    tree_quality = @('Qualidade das árvores', 'Qualidade das árvores.')
+    tree_tessellation_enabled = @('Tesselação das árvores', 'Tesselação das árvores.')
+    imposter_quality = @('Qualidade dos imposters', 'Qualidade dos imposters (substitutos planos de objetos distantes).')
+    vehicle_lod_bias = @('Viés de detalhe dos veículos', 'Viés de nível de detalhe dos veículos.')
+    vehicle_texture_limit = @('Limite de textura de veículos', 'Maior qualidade de textura dos veículos.')
+    vehicle_hd_count = @('Veículos em alto detalhe', 'Quantidade de veículos em alto detalhe ao mesmo tempo.')
+    volumetrics_lighting_quality = @('Iluminação volumétrica', 'Qualidade da iluminação dos efeitos volumétricos.')
+    volumetrics_raymarch_resolution_unclamped = @('Volumétrico em resolução total', 'Ray marching dos efeitos volumétricos sem limite de resolução.')
+    water_lighting_quality = @('Iluminação da água', 'Qualidade da iluminação da água.')
+    water_reflection_res_x = @('Largura do reflexo da água', 'Largura do reflexo da água.')
+    water_reflection_res_y = @('Altura do reflexo da água', 'Altura do reflexo da água.')
+    water_reflection_ssr = @('Reflexo da água no espaço da tela', 'Reflexos no espaço da tela na água.')
+    water_simulation_quality = @('Simulação da água', 'Qualidade da simulação da água.')
+    water_surface_wave_sim_quality = @('Simulação de ondas', 'Qualidade da simulação das ondas da superfície da água.')
+    water_tessellation_quality = @('Tesselação da água', 'Tesselação da água.')
+    weapon_texture_limit = @('Limite de textura de armas', 'Maior qualidade de textura das armas.')
+    world_height_shadow_quality = @('Sombras do mapa de altura', 'Qualidade das sombras do mapa de altura do mundo.')
+    map_msaa = @('Multisampling do mapa', 'Multisampling do mapa.')
+    vrs_enabled = @('Shading de taxa variável', 'Shading de taxa variável (VRS).')
+    timecycle_quality = @('Qualidade do ciclo do dia', 'Qualidade dos efeitos do ciclo do dia.')
+    texture_level_bias = @('Viés de nível de textura', 'Viés de nível de textura somado à mão (abaixo de 0 mais nítido, acima de 0 mais borrado).')
+    pipeline_cache_dir = @('Pasta do cache de pipelines', 'Onde ficam os pipelines compilados e as listas de pipelines do jogo.')
+    keep_graphics_pipelines = @('Manter pipelines gráficos na RAM', 'Ative só em PCs com 64 GB ou mais de RAM e folga de memória comprometida.')
+}
 function Find-SettingsIni {
     $d = Join-Path $here 'data'
     if (-not (Test-Path $d)) { return $null }
@@ -535,6 +940,7 @@ function Load-Ini {
                     if ($t -match '^(\d+) to (\d+)$') { foreach ($n in [int]$Matches[1]..[int]$Matches[2]) { $vals += "$n" } } else { $vals += $t }
                 }
             }
+            if ($script:IniPt.ContainsKey($key)) { $label = $script:IniPt[$key][0]; $desc = $script:IniPt[$key][1] }
             if ($desc.Length -gt 140) { $desc = $desc.Substring(0, 137) + '...' }
             $e = [pscustomobject]@{ Key = $key; Section = $section; Label = $label; Desc = $desc; Values = $vals; Current = $cur }
             [void]$entries.Add($e); $byKey[$key] = $e
@@ -659,7 +1065,8 @@ function Get-Checks {
         if ($isPs) {
             if (Test-Path (Join-Path $here 'bin\SDL3.dll')) { add 'ok' ('Controle PlayStation encontrado (' + ($pad.Names -join ', ') + ') e SDL3.dll presente') }
             else { add 'warn' ('Controle PlayStation encontrado (' + ($pad.Names -join ', ') + '), mas falta o SDL3.dll em bin\ para o Larp reconhecer DualShock/DualSense') }
-        } else { add 'warn' ('Controle encontrado (' + ($pad.Names -join ', ') + ') fora do XInput: use o modo Xbox ou instale o SDL3 (botão acima)') }
+        } elseif (Test-Path (Join-Path $here 'bin\SDL3.dll')) { add 'warn' ('Controle encontrado (' + ($pad.Names -join ', ') + ') fora do XInput; SDL3.dll já instalado (se falhar, use o modo Xbox).') }
+        else { add 'warn' ('Controle encontrado (' + ($pad.Names -join ', ') + ') fora do XInput: use o modo Xbox ou instale o SDL3 (botão acima)') }
     }
     else { add 'info' 'Nenhum controle detectado (teclado e mouse funcionam normalmente)' }
     if ($hw.Vendor -in 'AMD', 'NVIDIA') { add 'ok' "GPU $($hw.Vendor) detectada ($($hw.VramGB) GB de VRAM)" } else { add 'warn' "GPU não reconhecida: $($hw.Gpu)" }
@@ -696,7 +1103,7 @@ function Get-Checks {
     }
     add 'info' 'Dica: atualize o driver da placa e feche navegador e outros programas pesados antes de jogar.'
     add 'info' 'Dica: ligue o Modo de Jogo do Windows e deixe o plano de energia em Alto desempenho.'
-    add 'info' 'Dica: o 2b-Optional-Defender-Exclusion-RunAsAdmin.bat (na pasta do Larp) cria uma exclusão do Defender; pode reduzir travadas.'
+    add 'info' 'Dica: rode o 2b-Optional-Defender-Exclusion-RunAsAdmin.bat (pasta do Larp) para excluir o jogo do Defender.'
     add 'info' 'Dica: se o fps cair depois de uma hora, feche e abra o jogo de novo (problema conhecido da versão de teste).'
     if ($hw.VramGB -le 8.5) { add 'info' 'Dica: com 8 GB de VRAM ou menos, use o preset Desempenho e acompanhe a VRAM no painel F9.' }
     $L
@@ -734,7 +1141,16 @@ $script:ScriptFont = if ($fams -contains 'Segoe Script') { 'Segoe Script' } else
 $script:Fonts = @{}
 function Get-Font($size, $bold, $family = 'Segoe UI') {
     $k = "$family|$size|$bold"
-    if (-not $script:Fonts.ContainsKey($k)) { $script:Fonts[$k] = New-Object Drawing.Font($family, [single]$size, $(if ($bold) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular })) }
+    if (-not $script:Fonts.ContainsKey($k)) {
+        $fam = $null; $sz = [single]$size
+        if ($script:FamMap.Count -gt 0) {
+            if ($family -eq 'Segoe UI') { $fam = $script:FamMap[$(if ($bold) { 'Inter SemiBold' } else { 'Inter' })]; $sz = [single][math]::Max(8.8, $size * 1.04) }
+            elseif ($family -eq 'xb') { $fam = $script:FamMap['Sora ExtraBold']; $sz = [single]($size * 0.96) }
+            elseif ($family -eq 'brand') { $fam = $script:FamMap['Pacifico'] }
+        }
+        if ($fam) { $script:Fonts[$k] = New-Object Drawing.Font($fam, $sz, [Drawing.FontStyle]::Regular) }
+        else { if ($family -in 'xb', 'brand') { $family = 'Segoe UI' }; $script:Fonts[$k] = New-Object Drawing.Font($family, [single]$size, $(if ($bold) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular })) }
+    }
     $script:Fonts[$k]
 }
 
@@ -747,7 +1163,7 @@ function Mk-Card($parent, $x, $y, $w, $h, $role = 'card', $list = $script:Reg, $
     $p = New-Object LxCard; $p.Radius = $radius; $p.SetBounds($x, $y, $w, $h); $parent.Controls.Add($p); Reg $p $role $list
 }
 function Mk-Label($parent, $text, $x, $y, $w, $h, $role = 'text', $size = 9, $bold = $false, $list = $script:Reg) {
-    $l = New-Object Windows.Forms.Label; $l.Text = $text; $l.SetBounds($x, $y, $w, $h); $l.BackColor = [Drawing.Color]::Transparent
+    $l = New-Object LxLabel; $l.Text = $text; $l.SetBounds($x, $y, $w, $h); $l.BackColor = [Drawing.Color]::Transparent
     $l.Font = Get-Font $size $bold; $l.AutoEllipsis = $true; $parent.Controls.Add($l)
     if ($role -eq 'head') { $l.Name = "$size" }
     Reg $l $role $list
@@ -759,19 +1175,12 @@ function Mk-Btn($parent, $text, $x, $y, $w, $h, $role, $size = 9, $bold = $true,
     $parent.Controls.Add($b); Reg $b $role $list
 }
 function Mk-Combo($parent, $x, $y, $w, $list = $script:Reg) {
-    $c = New-Object Windows.Forms.ComboBox; $c.SetBounds($x, $y, $w, 26); $c.DropDownStyle = 'DropDownList'; $c.FlatStyle = 'Flat'; $c.Font = Get-Font 8.5 $false
-    $c.DrawMode = 'OwnerDrawFixed'; $c.ItemHeight = 20; $c.DropDownWidth = 200
-    $c.Add_DrawItem({ param($s, $e)
-            if ($e.Index -lt 0) { return }
-            $t = $script:TC; $hot = (($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0) -and (($e.State -band [Windows.Forms.DrawItemState]::ComboBoxEdit) -eq 0)
-            $bg = if ($hot) { $t.acc } else { $t.ctl }; $fg = if ($hot) { $t.accfg } elseif ($s.Enabled) { $t.tx } else { $t.tx2 }
-            $br = New-Object Drawing.SolidBrush $bg; $e.Graphics.FillRectangle($br, $e.Bounds); $br.Dispose()
-            [Windows.Forms.TextRenderer]::DrawText($e.Graphics, [string]$s.Items[$e.Index], $s.Font, $e.Bounds, $fg, [Windows.Forms.TextFormatFlags]'Left, VerticalCenter, EndEllipsis')
-        })
-    $parent.Controls.Add($c); Reg $c 'ctl' $list
+    $c = New-Object LxCombo; $c.SetBounds($x, $y, $w, 30); $c.Font = Get-Font 8.5 $false
+    $parent.Controls.Add($c); Reg $c 'combo' $list
 }
+function Mk-Scroll($parent, $x, $y, $w, $h) { $hs = New-Object LxScrollHost; $hs.SetBounds($x, $y, $w, $h); $parent.Controls.Add($hs); Reg $hs 'scroll' | Out-Null; Reg $hs.Inner 'win' | Out-Null; $hs }
 function Mk-Link($parent, $x, $y, $w, $h, $list = $script:Reg) {
-    $l = New-Object Windows.Forms.LinkLabel; $l.SetBounds($x, $y, $w, $h); $l.BackColor = [Drawing.Color]::Transparent; $l.Font = Get-Font 8 $false
+    $l = New-Object LxLink; $l.SetBounds($x, $y, $w, $h); $l.BackColor = [Drawing.Color]::Transparent; $l.Font = Get-Font 8 $false
     $l.TextAlign = 'MiddleRight'; $l.LinkBehavior = 'AlwaysUnderline'; $script:uid++; $l.Name = "lnk$($script:uid)"
     $l.Add_LinkClicked({ param($s, $e) if ($script:Restore.ContainsKey($s.Name)) { & $script:Restore[$s.Name] } })
     $parent.Controls.Add($l); Reg $l 'link' $list
@@ -794,101 +1203,140 @@ function New-Seg($parent, $group, $items, $x, $y, $h = 32) {
 }
 
 # ======================= Interface =======================
-$form = New-Object Windows.Forms.Form
+$form = New-Object LxForm
 $icoPath = Join-Path $lxDir 'assets\tommy-laucher.ico'
 if (Test-Path $icoPath) { try { $form.Icon = New-Object System.Drawing.Icon -ArgumentList $icoPath } catch {} }
-$form.Text = 'Tommy Laucher'; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(1060, 840)
+$form.Text = 'Tommy Laucher'; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(1060, 858)
 $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.Font = Get-Font 9 $false
 
-$strip = New-Object LxStrip; $strip.SetBounds(0, 0, 1060, 3); $form.Controls.Add($strip); Reg $strip 'strip' | Out-Null
-$head = New-Object LxBg; $head.SetBounds(0, 3, 1060, 43); $form.Controls.Add($head); Reg $head 'hdr' | Out-Null
-$lblTitle = Mk-Label $head 'Tommy Laucher' 14 1 400 41 'head' 21 $true
-$lblVer = Mk-Label $head '' 14 6 10 10 'muted'; $lblVer.Visible = $false
-Mk-Label $head 'Tema' 846 12 44 20 'text' 8.5 $true | ForEach-Object { $_.TextAlign = 'MiddleRight' }
-$btnLight = Mk-Btn $head 'Claro' 896 9 70 25 'seg' 8.5
-$btnDark = Mk-Btn $head 'Escuro' 972 9 70 25 'seg' 8.5
-$btnLight.Add_Click({ $script:Cfg.theme = 'light'; Apply-Theme; if (-not $script:shot) { Write-Cfg } })
-$btnDark.Add_Click({ $script:Cfg.theme = 'dark'; Apply-Theme; if (-not $script:shot) { Write-Cfg } })
-$btnUpd = Mk-Btn $head 'Atualização disponível' 430 9 220 25 'btnacc' 8.5; $btnUpd.Visible = $false
-$btnUpd.Add_Click({ Do-Update })
+$strip = New-Object LxStrip; $strip.SetBounds(0, 0, 1060, 0); $form.Controls.Add($strip); Reg $strip 'strip' | Out-Null; $strip.Visible = $false
+$head = New-Object LxBg; $head.SetBounds(0, 0, 1060, 0); $form.Controls.Add($head); Reg $head 'hdr' | Out-Null; $head.Visible = $false
 
-$root = New-Object LxBg; $root.SetBounds(0, 46, 1060, 794); $form.Controls.Add($root); Reg $root 'bg' | Out-Null
+$root = New-Object LxBg; $root.SetBounds(0, 0, 1060, 858); $form.Controls.Add($root); Reg $root 'bg' | Out-Null
 
 # ---------- Tela 1: pasta do jogo ----------
-$scrFolder = Mk-Panel $root 0 0 1060 794 'tp'
-$fCard = Mk-Card $scrFolder 220 150 620 440 'card' $script:Reg 12
+$scrFolder = Mk-Panel $root 0 0 1060 858 'tp'
+$fCard = Mk-Card $scrFolder 220 276 620 440 'card' $script:Reg 12
 Mk-Label $fCard 'Passo 1 de 3  ·  Pasta do jogo   ›   Hardware   ›   Jogar' 28 24 564 20 'muted' 9 | Out-Null
 Mk-Label $fCard 'Onde está o seu jogo?' 28 48 564 48 'head' 22 $true | Out-Null
 Mk-Label $fCard 'Selecione a pasta que contém o game_scarlett_master.exe. Isso é pedido só na primeira vez; depois fica salvo e você pode trocar em "Alterar pasta".' 28 104 564 48 'muted' 9.5 | ForEach-Object { $_.AutoEllipsis = $false }
-$txtPath = New-Object Windows.Forms.TextBox; $txtPath.SetBounds(28, 168, 456, 30); $txtPath.ReadOnly = $true; $txtPath.Font = Get-Font 10 $false; $fCard.Controls.Add($txtPath); Reg $txtPath 'ctl' | Out-Null
+$txtPath = New-Object Windows.Forms.TextBox; $txtPath.SetBounds(28, 168, 456, 30); $txtPath.ReadOnly = $true; $txtPath.TabStop = $false; $txtPath.Font = Get-Font 10 $false; $fCard.Controls.Add($txtPath); Reg $txtPath 'ctl' | Out-Null
 $btnBrowse = Mk-Btn $fCard 'Procurar...' 496 164 96 34 'btn'
 $chkCard = Mk-Card $fCard 28 214 564 108 'cardctl' $script:Reg 8
 $chkLbls = @()
 foreach ($i in 0..2) { $chkLbls += , @((Mk-Label $chkCard '' 14 (10 + $i * 30) 22 24 'ok' 10 $true), (Mk-Label $chkCard '' 40 (10 + $i * 30) 510 24 'text' 9.5)) }
 $btnContinue = Mk-Btn $fCard 'Continuar' 402 340 190 46 'btnacc' 11
+$fArt = New-Object LxBg; $fArt.SetBounds(220, 120, 620, 140); $scrFolder.Controls.Add($fArt); Reg $fArt 'fart' | Out-Null
+$fArt.Region = New-Object Drawing.Region([LxUtil]::Round((New-Object Drawing.Rectangle(0, 0, 620, 140)), 18))
 
 # ---------- Tela 2: launcher ----------
-$scrMain = Mk-Panel $root 0 0 1060 794 'tp'
-$side = Mk-Panel $scrMain 0 0 210 794 'side'
-Mk-Panel $scrMain 209 0 1 794 'sep' | Out-Null
-Mk-Label $side 'MENU' 22 16 160 16 'muted' 8 $true | Out-Null
+$scrMain = Mk-Panel $root 0 0 1060 858 'tp'
+$side = Mk-Panel $scrMain 0 0 210 858 'side'
+Mk-Panel $scrMain 209 0 1 858 'sep' | Out-Null
+$lblBr1 = Mk-Label $side 'Tommy' 20 14 180 46 'ok' 20 $false; $lblBr1.Font = Get-Font 21 $false 'brand'; $lblBr1.AutoEllipsis = $false
+$lblBr2 = Mk-Label $side 'Laucher' 20 54 180 46 'acc' 20 $false; $lblBr2.Font = Get-Font 21 $false 'brand'; $lblBr2.AutoEllipsis = $false
 $navTabs = @{}
 $ni = 0
-foreach ($t in @(@('rec', 'Recomendado'), @('manual', 'Ajustes manuais'), @('perf', 'Desempenho'), @('check', 'Verificações'), @('builds', 'Ports e builds'))) {
-    $b = Mk-Btn $side $t[1] 12 (44 + $ni * 48) 186 42 'nav' 10; $b.AccessibleName = $t[0]; $navTabs[$t[0]] = $b
+foreach ($t in @(@('rec', 'Início'), @('manual', 'Gráficos'), @('perf', 'Desempenho'), @('check', 'Diagnóstico'), @('builds', 'Instalações'))) {
+    $b = Mk-Btn $side $t[1] 12 (116 + $ni * 48) 186 42 'nav' 10; $b.TabStop = $false; $b.AccessibleName = $t[0]; $navTabs[$t[0]] = $b
     $b.Add_Click({ param($s, $e) Show-Tab $s.AccessibleName }); $ni++
 }
-$art = New-Object LxBg; $art.SetBounds(0, 292, 210, 216); $side.Controls.Add($art); Reg $art 'art' | Out-Null
-Mk-Label $side 'PORT ATIVO (LARP)' 16 520 178 16 'muted' 8 $true | Out-Null
-$lblBuildName = Mk-Label $side '' 16 538 180 20 'text' 10 $true
-$lblBuildKind = Mk-Label $side '' 16 560 180 60 'muted' 8; $lblBuildKind.AutoEllipsis = $false
-Mk-Label $side 'BUILD (INSTALL)' 16 646 178 16 'muted' 8 $true | Out-Null
-$lblPath = Mk-Label $side '' 16 664 180 56 'text' 8; $lblPath.AutoEllipsis = $false
-$btnChange = Mk-Btn $side 'Alterar pasta' 16 730 178 30 'btn' 8.5
+$art = New-Object LxBg; $art.SetBounds(0, 560, 209, 200); $side.Controls.Add($art); Reg $art 'art' | Out-Null
+$lblSbCap = Mk-Label $side 'PORT ATIVO (LARP)' 16 520 178 16 'muted' 8 $true; $lblSbCap.Visible = $false
+$lblBuildName = Mk-Label $side '' 16 538 180 20 'text' 10 $true; $lblBuildName.Visible = $false
+$lblBuildKind = Mk-Label $side '' 16 560 180 60 'muted' 8; $lblBuildKind.AutoEllipsis = $false; $lblBuildKind.Visible = $false
+$lblSbBuild = Mk-Label $side 'BUILD (INSTALL)' 16 372 178 16 'muted' 8 $true; $lblSbBuild.Visible = $false
+$lblPath = Mk-Label $side '' 16 390 180 44 'text' 8; $lblPath.AutoEllipsis = $false; $lblPath.Visible = $false
+$btnChange = Mk-Btn $side 'Alterar pasta' 16 438 178 30 'btn' 8.5; $btnChange.Visible = $false
+$btnDark = Mk-Btn $side 'Escuro' 16 776 86 32 'seg' 9
+$btnLight = Mk-Btn $side 'Claro' 108 776 86 32 'seg' 9
+$btnLight.Add_Click({ $script:Cfg.theme = 'light'; Apply-Theme; if (-not $script:shot) { Write-Cfg } })
+$btnDark.Add_Click({ $script:Cfg.theme = 'dark'; Apply-Theme; if (-not $script:shot) { Write-Cfg } })
 
-$foot = Mk-Panel $scrMain 210 730 850 64 'side'
+$topbar = Mk-Panel $scrMain 210 0 850 64 'side'
+Mk-Panel $topbar 0 63 850 1 'sep' | Out-Null
+Mk-Label $topbar 'Port ativo' 24 20 76 24 'muted' 9.5 | ForEach-Object { $_.TextAlign = 'MiddleLeft'; $_ } | Out-Null
+$lblTopPort = Mk-Label $topbar '' 98 20 380 24 'text' 9.5 $true; $lblTopPort.TextAlign = 'MiddleLeft'
+$lblMsg = Mk-Label $topbar '' 480 22 340 20 'ok' 8.5 $true; $lblMsg.TextAlign = 'MiddleRight'
+$btnUpd = Mk-Btn $topbar 'Atualização disponível' 606 14 220 34 'btnacc' 8.5; $btnUpd.Visible = $false
+$btnUpd.Add_Click({ Do-Update })
+$btnPlayTop = Mk-Btn $topbar 'JOGAR' 650 8 176 48 'play' 14; $btnPlayTop.Visible = $false
+$foot = Mk-Panel $scrMain 210 794 850 64 'side'
 Mk-Panel $foot 0 0 850 1 'sep' | Out-Null
-$chkBackup = New-Object Windows.Forms.CheckBox; $chkBackup.Text = 'Backup do save ao abrir'; $chkBackup.SetBounds(16, 20, 190, 24); $chkBackup.BackColor = [Drawing.Color]::Transparent; $chkBackup.Font = Get-Font 9 $false
+Mk-Label $foot 'Port a executar (onde o Larp está)' 16 6 230 16 'muted' 7.5 | Out-Null
+$cmbBuild = Mk-Combo $foot 16 24 230; $cmbBuild.DropDownWidth = 380; $cmbBuild.Font = Get-Font 8.5 $true; $cmbBuild.ItemHeight = 22; $cmbBuild.Height = 32
+$bldCard = Mk-Card $foot 256 8 170 50 'cardctl' $script:Reg 8; $bldCard.Cursor = [Windows.Forms.Cursors]::Hand
+Mk-Label $bldCard 'Build (jogo instalado)' 10 5 150 16 'muted' 7.5 | Out-Null
+$lblBldVal = Mk-Label $bldCard '' 10 23 150 20 'text' 8.5 $true
+$script:Tip0 = New-Object Windows.Forms.ToolTip
+foreach ($cc in @($bldCard) + @($bldCard.Controls)) { $cc.Cursor = [Windows.Forms.Cursors]::Hand; $script:Tip0.SetToolTip($cc, 'Clique para trocar a pasta do jogo'); $cc.Add_Click({ Show-Screen 'folder' }) }
+$chkBackup = New-Object LxCheck; $chkBackup.Text = 'Backup do save ao abrir'; $chkBackup.SetBounds(438, 18, 168, 30); $chkBackup.Font = Get-Font 8.5 $false
 $foot.Controls.Add($chkBackup); Reg $chkBackup 'chk' | Out-Null
-$lblMsg = Mk-Label $foot '' 210 22 150 20 'ok' 8.5 $true
-$btnSave = Mk-Btn $foot 'Salvar' 364 11 84 42 'btn' 10
-Mk-Label $foot 'PORT A EXECUTAR' 458 6 190 14 'muted' 7.5 $true | Out-Null
-$cmbBuild = Mk-Combo $foot 458 24 196; $cmbBuild.DropDownWidth = 320; $cmbBuild.Font = Get-Font 9 $true; $cmbBuild.ItemHeight = 22
-$btnPlay = Mk-Btn $foot 'JOGAR' 664 10 162 44 'btnacc' 12
+$btnSave = Mk-Btn $foot 'Salvar alterações' 610 9 112 46 'btn' 8.5
+$btnPlay = Mk-Btn $foot 'JOGAR' 730 7 108 50 'play' 13
 
-# ---- aba Recomendado ----
-$pnlRec = Mk-Panel $scrMain 210 0 850 730 'tp'
-Mk-Label $pnlRec 'Configuração recomendada' 24 18 560 34 'head' 16 $true | Out-Null
-Mk-Label $pnlRec 'Identifica a sua placa (NVIDIA ou AMD) e sugere os valores ideais para ela.' 24 54 600 20 'muted' 9 | Out-Null
-$btnDetect = Mk-Btn $pnlRec 'Identificar hardware' 636 20 190 40 'btnacc' 9.5
-$hwCard = Mk-Card $pnlRec 24 90 394 176
-$lblBadge = New-Object Windows.Forms.Label; $lblBadge.SetBounds(16, 16, 112, 20); $lblBadge.TextAlign = 'MiddleCenter'; $lblBadge.Font = Get-Font 8 $true; $hwCard.Controls.Add($lblBadge)
-$lblTier = Mk-Label $hwCard '' 138 17 240 18 'muted' 8.5
-$lblGpu = Mk-Label $hwCard '' 16 42 362 26 'text' 12.5 $true
+# ---- aba Início ----
+$pnlRec = Mk-Panel $scrMain 210 64 850 730 'tp'
+$pnlHid = Mk-Panel $pnlRec 0 0 10 10 'tp'; $pnlHid.Visible = $false   # guarda rótulos antigos que ainda recebem texto
+$heroCard = Mk-Card $pnlRec 24 18 802 320 'hero' $script:Reg 20
+$heroArt = New-Object LxBg; $heroArt.SetBounds(470, 1, 331, 318); $heroCard.Controls.Add($heroArt); Reg $heroArt 'hart' | Out-Null
+$heroArt.Region = New-Object Drawing.Region([LxUtil]::Round((New-Object Drawing.Rectangle(-60, 0, 391, 318)), 19))
+$pillStatus = New-Object LxPill; $pillStatus.SetBounds(32, 28, 150, 28); $pillStatus.Font = Get-Font 8.5 $true; $heroCard.Controls.Add($pillStatus); Reg $pillStatus 'pillok' | Out-Null
+$btnHeroGo = Mk-Btn $heroCard 'Ver diagnóstico' 322 28 138 28 'btn' 8.5; $btnHeroGo.Add_Click({ Show-Tab 'check' })
+$lblHeroTitle = Mk-Label $heroCard '' 30 66 430 96 'head' 26 $true; $lblHeroTitle.AutoEllipsis = $false
+$lblHeroSub = Mk-Label $heroCard '' 32 166 430 44 'muted' 9.5; $lblHeroSub.AutoEllipsis = $false
+$lblNotes = Mk-Label $heroCard '' 32 290 430 20 'warn' 8 $true; $lblNotes.AutoEllipsis = $false
+$lblHeroChip = Mk-Label $pnlHid '' 0 0 10 10 'ok' 9
+$lblHeroChecks = Mk-Label $pnlHid '' 0 0 10 10 'text' 9
+$script:HeroPills = New-Object Collections.ArrayList
+# bloco 1: Seu PC
+$hwCard = Mk-Card $pnlRec 24 354 258 360 'card' $script:Reg 18
+Mk-Panel $hwCard 8 21 3 16 'accbar' | Out-Null; Mk-Label $hwCard 'Seu PC' 18 16 220 26 'text' 10.5 $true | Out-Null
+$lblBadge = New-Object Windows.Forms.Label; $lblBadge.SetBounds(0, 0, 10, 10); $pnlHid.Controls.Add($lblBadge)
+$lblTier = Mk-Label $pnlHid '' 0 0 10 10 'muted' 8
+$lblGpu = Mk-Label $pnlHid '' 0 0 10 10 'text' 9
 $hwKeys = @(); $hwVals = @()
-foreach ($i in 0..3) { $hwKeys += Mk-Label $hwCard '' 16 (80 + $i * 22) 56 20 'muted' 9; $hwVals += Mk-Label $hwCard '' 76 (80 + $i * 22) 306 20 'text' 9 }
-$vdCard = Mk-Card $pnlRec 432 90 394 176
-$lblVT = Mk-Label $vdCard '' 16 12 362 20 'acc' 9.5 $true
-$vdKeys = @(); $vdVals = @()
-foreach ($i in 0..2) { $vdKeys += Mk-Label $vdCard '' 16 (42 + $i * 44) 362 16 'muted' 8; $vdVals += (Mk-Label $vdCard '' 16 (58 + $i * 44) 362 28 'text' 9 | ForEach-Object { $_.AutoEllipsis = $false; $_ }) }
-$cfgCards = @()
-foreach ($i in 0..3) {
-    $c = Mk-Card $pnlRec (24 + $i * 204) 280 190 104
-    $cfgCards += , @($c, (Mk-Label $c '' 14 10 164 16 'muted' 8.5), (Mk-Label $c '' 14 28 164 28 'text' 12.5 $true), (Mk-Label $c '' 14 60 164 38 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false; $_ }))
+foreach ($i in 0..4) {
+    $yy = 56 + $i * 46
+    if ($i -gt 0) { Mk-Panel $hwCard 18 ($yy - 10) 222 1 'sep' | Out-Null }
+    $hk = Mk-Label $hwCard '' 18 $yy 100 26 'muted' 8.5; $hk.TextAlign = 'MiddleLeft'; $hwKeys += $hk
+    $hv = Mk-Label $hwCard '' 112 $yy 128 26 'text' 9 $true; $hv.TextAlign = 'MiddleRight'; $hwVals += $hv
 }
-$tipCard = Mk-Card $pnlRec 24 398 802 96
-$lblTip = Mk-Label $tipCard '' 16 12 560 50 'text' 9; $lblTip.AutoEllipsis = $false
-$lblRecState = Mk-Label $tipCard '' 16 68 560 20 'ok' 8.5 $true
-$btnApply = Mk-Btn $tipCard 'Aplicar recomendado' 596 28 190 38 'btn' 9
-$lblNotes = Mk-Label $pnlRec '' 24 708 802 20 'warn' 8.5 $true; $lblNotes.AutoEllipsis = $false
+$btnDetect = Mk-Btn $hwCard 'Reidentificar PC' 18 304 222 36 'btn' 8.5
+# bloco 2: Perfil de qualidade (os botoes sao criados junto dos presets)
+$cardPerfil = Mk-Card $pnlRec 298 354 258 360 'card' $script:Reg 18
+Mk-Panel $cardPerfil 8 21 3 16 'accbar' | Out-Null; Mk-Label $cardPerfil 'Perfil de qualidade' 18 16 220 26 'text' 10.5 $true | Out-Null
+# bloco 3: Ultima sessao
+$cardVal = Mk-Card $pnlRec 572 354 254 360 'card' $script:Reg 18
+Mk-Panel $cardVal 8 21 3 16 'accbar' | Out-Null; Mk-Label $cardVal 'Última sessão' 18 16 220 26 'text' 10.5 $true | Out-Null
+$lblLsScore = Mk-Label $cardVal '--' 14 48 120 60 'warn' 30 $true; $lblLsScore.Font = Get-Font 30 $true 'xb'; $lblLsScore.AutoEllipsis = $false; $lblLsScore.AutoSize = $true
+$lblLsOf = Mk-Label $cardVal 'de 10' 120 80 100 24 'muted' 9.5
+$barLs = New-Object LxBar; $barLs.SetBounds(18, 120, 218, 10); $cardVal.Controls.Add($barLs); Reg $barLs 'bar' | Out-Null; $barLs.AccessibleName = 'warnfill'
+$lsRows = @()
+foreach ($i in 0..1) {
+    $yy = 146 + $i * 46
+    if ($i -gt 0) { Mk-Panel $cardVal 18 ($yy - 10) 218 1 'sep' | Out-Null }
+    $lk = Mk-Label $cardVal $(if ($i -eq 0) { 'Média' } else { '1% mais lento' }) 18 $yy 100 26 'muted' 8.5; $lk.TextAlign = 'MiddleLeft'
+    $lv = Mk-Label $cardVal '' 108 $yy 128 26 'text' 9 $true; $lv.TextAlign = 'MiddleRight'; $lsRows += $lv
+}
+$lblLsWhen = Mk-Label $cardVal '' 18 240 218 40 'muted' 8; $lblLsWhen.AutoEllipsis = $false
+$btnLsMore = Mk-Btn $cardVal 'Ver desempenho' 18 304 218 36 'btn' 8.5
+$btnLsMore.Add_Click({ Show-Tab 'perf' })
+$cfgCards = $null
+$lblRecState = Mk-Label $pnlHid '' 0 0 10 10 'ok' 8.5 $true
+$btnApply = Mk-Btn $pnlHid 'Aplicar recomendado' 0 0 10 10 'btn' 9
+# rotulos antigos (nao exibidos)
+$lblVT = Mk-Label $pnlHid '' 0 0 10 10 'acc' 9
+$vdKeys = @(); $vdVals = @(); foreach ($i in 0..2) { $vdKeys += Mk-Label $pnlHid '' 0 0 10 10 'muted' 8; $vdVals += Mk-Label $pnlHid '' 0 0 10 10 'text' 9 }
+$lblTip = Mk-Label $pnlHid '' 0 0 10 10 'text' 9
 
-# ---- aba Ajustes manuais ----
-$pnlMan = Mk-Panel $scrMain 210 0 850 730 'tp'
-Mk-Label $pnlMan 'Ajustes manuais' 24 18 440 34 'head' 16 $true | Out-Null
-$lblManSub = Mk-Label $pnlMan 'Começam no recomendado. "Jogo (F10)" edita as mesmas opções do menu F10 antes de você entrar no jogo.' 24 54 440 36 'muted' 9; $lblManSub.AutoEllipsis = $false
+# ---- aba Gráficos ----
+$pnlMan = Mk-Panel $scrMain 210 64 850 730 'tp'
+Mk-Label $pnlMan 'Gráficos' 24 18 440 34 'head' 16 $true | Out-Null
+$lblManSub = Mk-Label $pnlMan 'Comece pelo recomendado. "Jogo (F10)" edita as mesmas opções do menu F10 antes de você entrar no jogo.' 24 54 440 36 'muted' 9; $lblManSub.AutoEllipsis = $false
 $subBtns = @{}
-$sx = 474
-foreach ($t in @(@('basic', 'Básico', 96), @('img', 'Jogo (F10)', 112), @('adv', 'Avançado (F10)', 132))) {
+$sx = 494
+foreach ($t in @(@('basic', 'Básico', 96), @('img', 'Jogo (F10)', 112), @('adv', 'Avançado', 112))) {
     $b = Mk-Btn $pnlMan $t[1] $sx 24 $t[2] 34 'seg'; $b.AccessibleName = $t[0]; $subBtns[$t[0]] = $b
     $b.Add_Click({ param($s, $e) Show-Sub $s.AccessibleName }); $sx += $t[2] + 6
 }
@@ -905,7 +1353,7 @@ New-Seg $bl 'fps' @(@(30, '30', 74), @(40, '40', 74), @(60, '60', 74)) 16 142
 Mk-Label $bl 'Stream budget (MB)' 16 192 150 18 'text' 9 $true | Out-Null
 $lnkBud = Mk-Link $bl 170 192 212 18
 $numBud = New-Object Windows.Forms.NumericUpDown; $numBud.SetBounds(16, 216, 110, 26); $numBud.Minimum = 500; $numBud.Maximum = 20000; $numBud.Increment = 100; $numBud.Font = Get-Font 9.5 $false; $bl.Controls.Add($numBud); Reg $numBud 'ctl' | Out-Null
-$chkBud = New-Object Windows.Forms.CheckBox; $chkBud.Text = 'Usar o padrão do jogo (sem limite)'; $chkBud.SetBounds(140, 216, 240, 26); $chkBud.BackColor = [Drawing.Color]::Transparent; $chkBud.Font = Get-Font 8.5 $false; $bl.Controls.Add($chkBud); Reg $chkBud 'chk' | Out-Null
+$chkBud = New-Object LxCheck; $chkBud.Text = 'Usar o padrão do jogo (sem limite)'; $chkBud.SetBounds(140, 216, 240, 26); $chkBud.Font = Get-Font 8.5 $false; $bl.Controls.Add($chkBud); Reg $chkBud 'chk' | Out-Null
 Mk-Label $bl 'Limita a VRAM usada para texturas e geometria. Valor alto demais pode fechar o jogo por falta de memória; baixo demais deixa as texturas borradas.' 16 252 362 60 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false }
 Mk-Label $bl 'Ícones dos botões no jogo' 16 324 220 18 'text' 9 $true | Out-Null
 New-Seg $bl 'prompts' @(@('auto', 'Automático', 100), @('xbox', 'Xbox', 66), @('ps', 'PlayStation', 100), @('keys', 'Teclado', 80)) 16 348 30
@@ -913,40 +1361,66 @@ Mk-Label $bl 'Automático: usa ícones de controle quando o launcher detecta um 
 $br = Mk-Card $pnlBasic 408 0 394 440
 $lblVendTitle = Mk-Label $br '' 16 14 360 20 'acc' 9.5 $true
 $grpAmd = Mk-Panel $br 0 40 394 300 'tp'
-Mk-Label $grpAmd 'FSR frame generation (versão)' 16 6 190 18 'text' 9 $true | Out-Null
-$lnkFg = Mk-Link $grpAmd 200 6 182 18
-New-Seg $grpAmd 'fg' @(@('default', 'default', 100), @('3.1', '3.1', 100)) 16 30
-Mk-Label $grpAmd '"default" usa a versão mais nova que o driver oferece. Em placas RX 9000, se a geração de quadros falhar, use 3.1.' 16 72 362 50 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false }
+Mk-Label $grpAmd 'FSR frame generation (versão)' 16 6 362 18 'text' 9 $true | Out-Null
+$lnkFg = Mk-Link $grpAmd 16 26 362 18
+New-Seg $grpAmd 'fg' @(@('default', 'default', 100), @('3.1', '3.1', 100)) 16 50
+Mk-Label $grpAmd '"default" usa a versão mais nova que o driver oferece. Em placas RX 9000, se a geração de quadros falhar, use 3.1.' 16 92 362 50 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false }
 $grpNv = Mk-Panel $br 0 40 394 300 'tp'
-Mk-Label $grpNv 'Perfil NVIDIA (shader heap)' 16 6 190 18 'text' 9 $true | Out-Null
-$lnkNv = Mk-Link $grpNv 200 6 182 18
-New-Seg $grpNv 'nvmb' @(@(1024, '1024 MB', 100), @(2048, '2048 MB', 100)) 16 30
-Mk-Label $grpNv 'Evita crash por falta de VRAM (Device Lost). O launcher aplica com larp.exe nv-profile (pede permissão de administrador ao jogar).' 16 70 362 44 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false }
-Mk-Label $grpNv 'Perfil de shaders (comunidade)' 16 124 230 18 'text' 9 $true | Out-Null
-$lnkProf = Mk-Link $grpNv 250 142 132 18
-New-Seg $grpNv 'prof' @(@(0, 'Baixo/Médio', 112), @(1, 'Intermediário', 118), @(2, 'Alto/Ultra', 104)) 16 164
-$lblProfD = Mk-Label $grpNv '' 16 206 362 54 'muted' 8; $lblProfD.AutoEllipsis = $false
+Mk-Label $grpNv 'Perfil NVIDIA (shader heap)' 16 6 362 18 'text' 9 $true | Out-Null
+$lnkNv = Mk-Link $grpNv 16 26 362 18
+New-Seg $grpNv 'nvmb' @(@(1024, '1024 MB', 100), @(2048, '2048 MB', 100)) 16 50
+Mk-Label $grpNv 'Evita crash por falta de VRAM (Device Lost). O launcher aplica com larp.exe nv-profile (pede permissão de administrador ao jogar).' 16 90 362 44 'muted' 8 | ForEach-Object { $_.AutoEllipsis = $false }
+Mk-Label $grpNv 'Perfil de shaders (comunidade)' 16 144 230 18 'text' 9 $true | Out-Null
+$lnkProf = Mk-Link $grpNv 16 162 362 18
+New-Seg $grpNv 'prof' @(@(0, 'Baixo/Médio', 112), @(1, 'Intermediário', 118), @(2, 'Alto/Ultra', 104)) 16 186
+$lblProfD = Mk-Label $grpNv '' 16 228 362 54 'muted' 8; $lblProfD.AutoEllipsis = $false
+$stCap = Mk-Label $br 'Estado detectado' 16 0 360 18 'acc' 9.5 $true; $stKeys = @(); $stVals = @()
+foreach ($i in 0..4) {
+    $sk = Mk-Label $br '' 16 0 150 22 'muted' 8.5; $sk.TextAlign = 'MiddleLeft'; $stKeys += $sk
+    $sv2 = Mk-Label $br '' 150 0 228 22 'text' 9 $true; $sv2.TextAlign = 'MiddleRight'; $stVals += $sv2
+}
+$sumCard = Mk-Card $pnlBasic 0 456 802 96
+Mk-Label $sumCard 'Configuração efetiva (o que será gravado ao salvar)' 16 10 500 18 'acc' 9.5 $true | Out-Null
+$sumKeys = @(); $sumVals = @()
+foreach ($i in 0..4) {
+    $x = 16 + $i * 156
+    $sk = Mk-Label $sumCard '' $x 34 148 16 'muted' 8.5; $sumKeys += $sk
+    $sv2 = Mk-Label $sumCard '' $x 54 148 28 'text' 10.5 $true; $sv2.AutoEllipsis = $true; $sumVals += $sv2
+}
 # F10
 $pnlF10 = Mk-Panel $pnlMan 24 104 802 610 'tp'
-$lblF10Note = Mk-Label $pnlF10 '' 0 0 540 40 'muted' 8.5; $lblF10Note.AutoEllipsis = $false
-$lblFilter = Mk-Label $pnlF10 'Filtrar:' 560 8 56 20 'muted' 8.5; $lblFilter.TextAlign = 'MiddleRight'
-$txtFilter = New-Object Windows.Forms.TextBox; $txtFilter.SetBounds(622, 6, 180, 24); $txtFilter.Font = Get-Font 9 $false; $pnlF10.Controls.Add($txtFilter); Reg $txtFilter 'ctl' | Out-Null
-$pnlList = Mk-Panel $pnlF10 0 46 802 564 'win'; $pnlList.AutoScroll = $true
+$lblF10Note = Mk-Label $pnlF10 '' 0 0 480 40 'muted' 8.5; $lblF10Note.AutoEllipsis = $false
+$lblFilter = Mk-Label $pnlF10 'Filtrar:' 560 8 56 20 'muted' 8.5; $lblFilter.Visible = $false
+$txtFilter = New-Object Windows.Forms.TextBox; $txtFilter.SetBounds(492, 5, 200, 26); $txtFilter.Font = Get-Font 9.5 $false; $pnlF10.Controls.Add($txtFilter); Reg $txtFilter 'ctl' | Out-Null
+Add-Type -Namespace W -Name M -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);'
+$txtFilter.Add_HandleCreated({ try { [void][W.M]::SendMessage($txtFilter.Handle, 0x1501, [IntPtr]1, 'Buscar opção...') } catch {} })
+$btnFClear = Mk-Btn $pnlF10 ([string][char]0x00D7) 696 5 28 26 'btn' 11; $btnFClear.Add_Click({ $txtFilter.Text = ''; $txtFilter.Focus() })
+$lblFCount = Mk-Label $pnlF10 '' 728 5 74 26 'muted' 8.5; $lblFCount.TextAlign = 'MiddleRight'; $lblFCount.AutoEllipsis = $false
+$script:F10Chip = 'all'; $chipBtns = @{}; $cx = 0
+foreach ($cd in @(@('all', 'Todos', 74), @('changed', 'Alterados', 104), @('untested', 'Não testados', 120))) {
+    $cb2 = Mk-Btn $pnlF10 $cd[1] $cx 46 $cd[2] 28 'seg' 8.5; $cb2.AccessibleName = 'chip:' + $cd[0]; $chipBtns[$cd[0]] = $cb2; $cx += $cd[2] + 6
+}
+$chipBtns['all'].Selected = $true
+$btnFRestore = Mk-Btn $pnlF10 'Restaurar tudo ao recomendado' 560 46 242 28 'btn' 8.5
+$pnlList = (Mk-Scroll $pnlF10 0 82 802 528).Inner
 
-# ---- aba Verificações ----
-$pnlChk = Mk-Panel $scrMain 210 0 850 730 'tp'
-Mk-Label $pnlChk 'Verificações' 24 18 440 34 'head' 16 $true | Out-Null
-$lblChkSum = Mk-Label $pnlChk '' 24 54 700 20 'muted' 9
-$btnSdl = Mk-Btn $pnlChk 'Instalar suporte a controle (SDL3)' 556 22 270 34 'btnacc' 8.5; $btnSdl.Visible = $false
-$chkList = Mk-Card $pnlChk 24 90 802 620
+# ---- aba Diagnóstico ----
+$pnlChk = Mk-Panel $scrMain 210 64 850 730 'tp'
+Mk-Label $pnlChk 'Diagnóstico' 24 18 440 34 'head' 16 $true | Out-Null
+$lblChkSum = Mk-Label $pnlChk '' 24 54 300 20 'muted' 9
+$chkOnly = New-Object LxCheck; $chkOnly.Text = 'Só problemas'; $chkOnly.SetBounds(340, 51, 160, 26); $chkOnly.Font = Get-Font 8.5 $false; $pnlChk.Controls.Add($chkOnly); Reg $chkOnly 'chk' | Out-Null
+$btnSdl = Mk-Btn $pnlChk 'Instalar suporte a controle (SDL3)' 220 22 270 34 'btnacc' 8.5; $btnSdl.Visible = $false
+$btnChkRe = Mk-Btn $pnlChk 'Reverificar' 556 22 120 34 'btn' 9
+$btnChkCopy = Mk-Btn $pnlChk 'Copiar relatório' 684 22 142 34 'btn' 9
+$chkList = Mk-Card $pnlChk 24 90 802 636
 
 # ---- aba Builds e fontes (configurador de importação) ----
 $script:DynB = New-Object Collections.ArrayList
 $script:DynBS = New-Object Collections.ArrayList
 $script:BSel = $null
-function Mk-Text($parent, $x, $y, $w) { $t = New-Object Windows.Forms.TextBox; $t.SetBounds($x, $y, $w, 26); $t.Font = Get-Font 9.5 $false; $parent.Controls.Add($t); Reg $t 'ctl' }
-$pnlBld = Mk-Panel $scrMain 210 0 850 730 'tp'
-Mk-Label $pnlBld 'Ports e builds' 24 18 560 34 'head' 16 $true | Out-Null
+function Mk-Text($parent, $x, $y, $w) { $t = New-Object Windows.Forms.TextBox; $t.Multiline = $true; $t.WordWrap = $false; $t.AcceptsReturn = $false; $t.ScrollBars = 'None'; $t.SetBounds($x, $y, $w, 28); $t.Font = Get-Font 9.5 $false; $parent.Controls.Add($t); Reg $t 'ctl' }
+$pnlBld = Mk-Panel $scrMain 210 64 850 730 'tp'
+Mk-Label $pnlBld 'Instalações' 24 18 560 34 'head' 16 $true | Out-Null
 Mk-Label $pnlBld 'PORT = onde está o Larp (larp.exe + releases). BUILD = onde o jogo está instalado (INSTALL). Escolha o par ao lado do JOGAR.' 24 54 802 20 'muted' 9 | Out-Null
 $bsList = Mk-Btn $pnlBld 'Ports cadastrados' 24 84 180 30 'seg' 9; $bsList.AccessibleName = 'list'
 $bsSrc = Mk-Btn $pnlBld 'Fontes da análise' 210 84 180 30 'seg' 9; $bsSrc.AccessibleName = 'src'
@@ -954,42 +1428,59 @@ $bsList.Add_Click({ Show-BSub 'list' }); $bsSrc.Add_Click({ Show-BSub 'src' })
 # -- sub-aba: builds cadastradas --
 $bPnlList = Mk-Panel $pnlBld 0 124 850 604 'tp'
 $bListCard = Mk-Card $bPnlList 24 0 340 600
-Mk-Label $bListCard 'Ports (Larp) + build (INSTALL)' 16 10 300 20 'acc' 9 $true | Out-Null
-$btnBNew = Mk-Btn $bListCard '+ Novo port' 12 552 316 36 'btn' 9.5
+Mk-Label $bListCard 'Ports (Larp) + build (INSTALL)' 16 10 300 20 'acc' 10 $true | Out-Null
+Mk-Panel $bListCard 16 34 308 1 'sep' | Out-Null
+$btnBNew = Mk-Btn $bListCard '+ Novo port' 16 552 308 36 'btn' 9.5
 $bForm = Mk-Card $bPnlList 376 0 450 600
-$lblBFormT = Mk-Label $bForm 'Dados da build' 16 10 300 20 'acc' 9 $true
+$lblBFormT = Mk-Label $bForm 'Dados da build' 16 10 270 20 'acc' 10 $true
+Mk-Panel $bForm 16 34 418 1 'sep' | Out-Null
+$btnBAdv = Mk-Btn $bForm 'Avançado  ▾' 314 6 120 24 'btn' 8
 Mk-Label $bForm 'Nome (para escolher depois)' 16 38 400 16 'muted' 8 $true | Out-Null
 $txtBName = Mk-Text $bForm 16 56 418
-Mk-Label $bForm 'Link dos releases do port (GitHub)' 16 92 400 16 'muted' 8 $true | Out-Null
+$lblBUrlT = Mk-Label $bForm 'Link dos releases do port (GitHub)' 16 92 400 16 'muted' 8 $true
 $txtBUrl = Mk-Text $bForm 16 110 418
-Mk-Label $bForm 'Ex.: https://github.com/larpcity/larp/releases  (vazio = sem atualização)' 16 138 418 16 'muted' 7.5 | Out-Null
-Mk-Label $bForm 'Pasta do PORT (onde está o Larp: bin\larp.exe, options.ini)' 16 162 400 16 'muted' 8 $true | Out-Null
-$txtBDir = Mk-Text $bForm 16 180 332
-$btnBBrowse = Mk-Btn $bForm 'Procurar...' 354 176 80 32 'btn' 8.5
-Mk-Label $bForm 'Pasta da BUILD (onde o jogo está instalado: INSTALL)' 16 214 400 16 'muted' 8 $true | Out-Null
-$txtBGame = Mk-Text $bForm 16 232 332
-$btnBBrowseG = Mk-Btn $bForm 'Procurar...' 354 228 80 32 'btn' 8.5
-Mk-Label $bForm 'Arquivo de log do port (opcional)' 16 268 400 16 'muted' 8 $true | Out-Null
-$txtBLog = Mk-Text $bForm 16 286 418
-$bInfo = Mk-Card $bForm 16 320 418 104 'cardctl' $script:Reg 8
+$lblBUrlH = Mk-Label $bForm 'Ex.: https://github.com/larpcity/larp/releases  (vazio = sem atualização)' 16 142 418 16 'muted' 8
+$lblBDirT = Mk-Label $bForm 'Pasta do PORT (onde está o Larp: bin\larp.exe, options.ini)' 16 160 400 16 'muted' 8 $true
+$txtBDir = Mk-Text $bForm 16 178 330
+$btnBBrowse = Mk-Btn $bForm 'Procurar...' 354 178 80 28 'btn' 8.5
+$lblBGameT = Mk-Label $bForm 'Pasta da BUILD (onde o jogo está instalado: INSTALL)' 16 212 400 16 'muted' 8 $true
+$txtBGame = Mk-Text $bForm 16 230 330
+$btnBBrowseG = Mk-Btn $bForm 'Procurar...' 354 230 80 28 'btn' 8.5
+$lblBLogT = Mk-Label $bForm 'Arquivo de log do port (opcional; vazio = logs\play.log do port)' 16 264 400 16 'muted' 8 $true
+$txtBLog = Mk-Text $bForm 16 282 418
+$bInfo = Mk-Card $bForm 16 318 418 104 'cardctl' $script:Reg 8
 $lblBiT = Mk-Label $bInfo '' 12 8 394 20 'acc' 9.5 $true
 $lblBiL = Mk-Label $bInfo '' 12 28 394 74 'text' 8; $lblBiL.AutoEllipsis = $false
-$lblBMsg = Mk-Label $bForm '' 16 428 418 38 'muted' 8.5; $lblBMsg.AutoEllipsis = $false
-$btnBSave = Mk-Btn $bForm 'Salvar' 16 470 130 36 'btn' 9.5
-$btnBTest = Mk-Btn $bForm 'Testar link' 152 470 130 36 'btn' 9.5
-$btnBDel = Mk-Btn $bForm 'Remover' 288 470 146 36 'btn' 9.5
-$btnBUse = Mk-Btn $bForm 'Usar este port' 16 516 418 40 'btnacc' 10.5
-$btnBOpen = Mk-Btn $bForm 'Abrir pasta' 16 562 140 30 'btn' 8.5
+$lblBMsg = Mk-Label $bForm '' 16 426 418 26 'muted' 8.5; $lblBMsg.AutoEllipsis = $false
+$btnBSave = Mk-Btn $bForm 'Salvar' 16 456 134 36 'btn' 9.5
+$btnBTest = Mk-Btn $bForm 'Testar link' 158 456 134 36 'btn' 9.5
+$btnBDel = Mk-Btn $bForm 'Remover' 300 456 134 36 'btn' 9.5
+$btnBUse = Mk-Btn $bForm 'Usar este port' 16 500 418 40 'btnacc' 10.5
+$btnBOpen = Mk-Btn $bForm 'Abrir pasta' 16 548 418 32 'btn' 8.5
+$script:BAdv = $false
+function Set-BAdv([bool]$show) {
+    $script:BAdv = $show
+    foreach ($c in @($lblBUrlT, $txtBUrl, $lblBUrlH, $lblBLogT, $txtBLog)) { $c.Visible = $show }
+    if ($show) { $dy = 0; $btnBAdv.Text = 'Avançado  ▴' } else { $dy = -68; $btnBAdv.Text = 'Avançado  ▾' }
+    $lblBDirT.Top = 160 + $dy; $txtBDir.Top = 178 + $dy; $btnBBrowse.Top = 178 + $dy
+    $lblBGameT.Top = 212 + $dy; $txtBGame.Top = 230 + $dy; $btnBBrowseG.Top = 230 + $dy
+    $dy2 = $(if ($show) { 0 } else { -112 })
+    $bInfo.Top = 318 + $dy2; $lblBMsg.Top = 426 + $dy2
+    foreach ($c in @($btnBSave, $btnBTest, $btnBDel, $btnBUse, $btnBOpen)) { $c.Top = $(if ($c -eq $btnBUse) { 500 } elseif ($c -eq $btnBOpen) { 548 } else { 456 }) + $dy2 }
+    $bForm.Invalidate($true)
+}
+$btnBAdv.Add_Click({ Set-BAdv (-not $script:BAdv) })
+Set-BAdv $false
 # -- sub-aba: fontes da análise --
 $bPnlSrc = Mk-Panel $pnlBld 0 124 850 604 'tp'; $bPnlSrc.Visible = $false
 $srcHead = Mk-Card $bPnlSrc 24 0 802 78
 $lblSrcT = Mk-Label $srcHead '' 16 8 770 22 'acc' 10 $true
 $lblSrcD = Mk-Label $srcHead '' 16 32 770 42 'muted' 8.5; $lblSrcD.AutoEllipsis = $false
-$srcList = Mk-Panel $bPnlSrc 24 86 802 514 'win'; $srcList.AutoScroll = $true
+$srcList = (Mk-Scroll $bPnlSrc 24 86 802 514).Inner
 # ---- aba Otimizar ----
-$pnlOpt = Mk-Panel $scrMain 210 0 850 730 'tp'
+$pnlOpt = Mk-Panel $scrMain 210 64 850 730 'tp'
 Mk-Label $pnlOpt 'Otimizar para a sua placa' 24 18 560 34 'head' 16 $true | Out-Null
-$lblOptInfo = Mk-Label $pnlRec '' 24 500 802 38 'muted' 8.5; $lblOptInfo.AutoEllipsis = $false
+$lblOptInfo = Mk-Label $cardPerfil '' 18 292 222 56 'muted' 8; $lblOptInfo.AutoEllipsis = $false
 $script:OptCards = @{}
 $PRESETS = [ordered]@{
     quality = @{ N = 'Qualidade'; D = 'Imagem mais nítida e detalhada.'; Gain = 'nitidez e detalhe'; Cost = 'fps'; Note = ''
@@ -1004,15 +1495,9 @@ $PRESETS = [ordered]@{
 $script:Tip = New-Object Windows.Forms.ToolTip; $script:Tip.AutoPopDelay = 20000; $script:Tip.InitialDelay = 300
 $ci = 0
 foreach ($k in $PRESETS.Keys) {
-    $x = 24 + $ci * 204; $y = 542
-    $cd = Mk-Card $pnlRec $x $y 190 164
-    $t = Mk-Label $cd $PRESETS[$k].N 14 10 166 20 'text' 10.5 $true
-    $st = Mk-Label $cd '' 14 30 166 16 'ok' 8 $true
-    $ds = Mk-Label $cd $PRESETS[$k].D 14 48 166 46 'muted' 8; $ds.AutoEllipsis = $false
-    $ch = Mk-Label $cd '' 14 94 166 34 'text' 7.5; $ch.AutoEllipsis = $false
-    $bt = Mk-Btn $cd 'Aplicar' 14 130 162 26 'btn' 8.5; $bt.AccessibleName = $k
+    $bt = Mk-Btn $cardPerfil ($PRESETS[$k].N -replace 'Máximo desempenho', 'Máximo') 14 (54 + $ci * 58) 230 48 'seg' 9.5; $bt.LeftAlign = $true; $bt.AccessibleName = $k
     $bt.Add_Click({ param($s, $e) Apply-Preset $s.AccessibleName })
-    $script:OptCards[$k] = @{ Status = $st; Changes = $ch; Btn = $bt }
+    $script:OptCards[$k] = @{ Btn = $bt }
     $ci++
 }
 $tipCard2 = Mk-Card $pnlOpt 24 474 802 100
@@ -1020,42 +1505,56 @@ $lblOptTips = Mk-Label $tipCard2 '' 16 10 770 82 'text' 8.5; $lblOptTips.AutoEll
 
 # ---- aba Desempenho ----
 $script:DynS = New-Object Collections.ArrayList
-$pnlPerf = Mk-Panel $scrMain 210 0 850 730 'tp'
-Mk-Label $pnlPerf 'Desempenho' 24 18 210 34 'head' 16 $true | Out-Null
-$lblPerfInfo = Mk-Label $pnlPerf '' 24 54 802 20 'muted' 9
-$btnPerfRe = Mk-Btn $pnlPerf 'Analisar de novo' 676 20 150 34 'btn' 9
-$scCard = Mk-Card $pnlPerf 24 84 250 190
-$lblScore = Mk-Label $scCard '--' 0 18 250 70 'text' 38 $true; $lblScore.TextAlign = 'MiddleCenter'
-Mk-Label $scCard 'de 10' 0 88 250 18 'muted' 9 | ForEach-Object { $_.TextAlign = 'MiddleCenter' }
-$lblScoreTxt = Mk-Label $scCard '' 0 110 250 24 'text' 12 $true; $lblScoreTxt.TextAlign = 'MiddleCenter'
-$lblScoreSub = Mk-Label $scCard '' 12 138 226 44 'muted' 8.5; $lblScoreSub.TextAlign = 'TopCenter'; $lblScoreSub.AutoEllipsis = $false
-$mtCard = Mk-Card $pnlPerf 288 84 538 190
+$pnlPerf = Mk-Panel $scrMain 210 64 850 730 'tp'
+$pbCard = Mk-Card $pnlPerf 24 18 802 108 'card' $script:Reg 16
+Mk-Label $pbCard 'Desempenho' 24 6 300 40 'head' 16 $true | Out-Null
+$lblPerfInfo = Mk-Label $pbCard '' 24 46 600 20 'muted' 8.5
+Mk-Label $pbCard 'Meta de média' 24 72 96 24 'muted' 8.5 $true | Out-Null
+New-Seg $pbCard 'ptarget' @(@(30, '30', 40), @(40, '40', 40), @(60, '60', 40)) 122 70 28
+Mk-Label $pbCard '1% mais lento' 272 72 96 24 'muted' 8.5 $true | Out-Null
+New-Seg $pbCard 'plow' @(@(24, '24', 40), @(30, '30', 40), @(40, '40', 40)) 370 70 28
+$btnPerfRe = Mk-Btn $pbCard 'Analisar de novo' 524 70 130 28 'btn' 8.5
+$pbArt = New-Object LxBg; $pbArt.SetBounds(662, 10, 126, 88); $pbCard.Controls.Add($pbArt); Reg $pbArt 'bart' | Out-Null
+$pbArt.Region = New-Object Drawing.Region([LxUtil]::Round((New-Object Drawing.Rectangle(0, 0, 126, 88)), 12))
+function Mk-Tile($x, $cap) { $c = Mk-Card $pnlPerf $x 142 190 100; Mk-Label $c $cap 16 12 158 16 'muted' 8.5 | Out-Null; $c }
+$tNota = Mk-Tile 24 'Nota (0 a 10)'
+$lblScore = Mk-Label $tNota '--' 16 34 90 54 'text' 28 $true
+$lblScoreTxt = Mk-Label $tNota '' 100 52 84 22 'muted' 9 $true; $lblScoreTxt.TextAlign = 'MiddleRight'
+$tAvg = Mk-Tile 228 'Média de fps'; $tvAvg = Mk-Label $tAvg '--' 16 28 160 50 'text' 28 $true; $tmAvg = Mk-Label $tAvg '' 16 76 166 16 'muted' 8.5 $true
+$tLow = Mk-Tile 432 '1% mais lento'; $tvLow = Mk-Label $tLow '--' 16 28 160 50 'text' 28 $true; $tmLow = Mk-Label $tLow '' 16 76 166 16 'muted' 8.5 $true
+$tVram = Mk-Tile 636 'Memória de vídeo (pico)'; $tvVram = Mk-Label $tVram '--' 16 34 160 54 'text' 28 $true
+$sgCard = Mk-Card $pnlPerf 24 258 500 456
+Mk-Label $sgCard 'O que fazer agora' 16 12 300 22 'ok' 11 $true | Out-Null
+Mk-Label $sgCard 'cada sugestão mostra o que melhora e o que custa' 16 34 360 16 'muted' 8.5 | Out-Null
+$btnSgAll = Mk-Btn $sgCard 'Aplicar todas' 376 10 108 26 'btn' 8.5; $btnSgAll.Visible = $false
+$script:SuggAll = @()
+$btnSgAll.Add_Click({ if (@($script:SuggAll).Count -gt 0) { Apply-Sugg $script:SuggAll } })
+$script:Tip0.SetToolTip($btnSgAll, 'Aplica as sugestões de fps e estabilidade. As de "mais qualidade" ficam de fora porque contradizem as outras.')
+$mtCard = Mk-Card $pnlPerf 540 258 286 232
+Mk-Label $mtCard 'Como a nota foi calculada' 16 12 250 22 'ok' 11 $true | Out-Null
 $script:PerfBars = @()
-$bn = 'Fluidez (média vs meta)', 'Estabilidade (1% low e picos)', 'Memória de vídeo (VRAM)', 'Shaders (travadas de pipeline)', 'Sem falhas'
+$bn = 'Fluidez', 'Estabilidade', 'Memória de vídeo', 'Shaders', 'Sem falhas'
 foreach ($i in 0..4) {
-    $yy = 14 + $i * 28
-    Mk-Label $mtCard $bn[$i] 16 $yy 210 20 'text' 9 | Out-Null
-    $br = New-Object LxBar; $br.SetBounds(230, ($yy + 4), 230, 12); $mtCard.Controls.Add($br); Reg $br 'bar' | Out-Null
-    $vl = Mk-Label $mtCard '' 466 $yy 62 20 'muted' 8.5; $vl.TextAlign = 'MiddleRight'
+    $yy = 42 + $i * 26
+    Mk-Label $mtCard $bn[$i] 16 $yy 118 20 'text' 8.5 | Out-Null
+    $br = New-Object LxBar; $br.SetBounds(138, ($yy + 4), 84, 12); $mtCard.Controls.Add($br); Reg $br 'bar' | Out-Null
+    $vl = Mk-Label $mtCard '' 224 $yy 52 20 'muted' 8; $vl.TextAlign = 'MiddleRight'
     $script:PerfBars += , @($br, $br, $vl)
 }
-$lblMetrics = Mk-Label $mtCard '' 16 156 510 30 'muted' 8.5; $lblMetrics.AutoEllipsis = $false
+$lblScoreSub = Mk-Label $mtCard '' 16 176 256 44 'muted' 8; $lblScoreSub.AutoEllipsis = $false
+$lblMetrics = Mk-Label $pnlHid '' 0 0 10 10 'muted' 8
 $btnPerfRe.Add_Click({ Update-PerfTab })
-Mk-Label $pnlPerf 'Média:' 244 26 54 22 'muted' 9 $true | ForEach-Object { $_.TextAlign = 'MiddleRight' }
-New-Seg $pnlPerf 'ptarget' @(@(30, '30', 40), @(40, '40', 40), @(60, '60', 40)) 302 22 30
-Mk-Label $pnlPerf '1% low:' 442 26 58 22 'muted' 9 $true | ForEach-Object { $_.TextAlign = 'MiddleRight' }
-New-Seg $pnlPerf 'plow' @(@(24, '24', 40), @(30, '30', 40), @(40, '40', 40)) 504 22 30
-$sgCard = Mk-Card $pnlPerf 24 286 802 250
-Mk-Label $sgCard 'Sugestões para otimizar o desempenho' 16 8 600 20 'acc' 9 $true | Out-Null
-$hsCard = Mk-Card $pnlPerf 24 548 802 150
-Mk-Label $hsCard 'Últimas sessões' 16 6 300 18 'acc' 9 $true | Out-Null
-$lblHist = New-Object Windows.Forms.Label; $lblHist.SetBounds(16, 26, 770, 114); $lblHist.Font = New-Object Drawing.Font('Consolas', 8.5); $lblHist.BackColor = [Drawing.Color]::Transparent; $hsCard.Controls.Add($lblHist); Reg $lblHist 'text' | Out-Null
+$hsCard = Mk-Card $pnlPerf 540 506 286 208
+Mk-Label $hsCard 'Últimas sessões' 16 12 250 22 'ok' 11 $true | Out-Null
+$spark = New-Object LxSpark; $spark.SetBounds(16, 38, 254, 44); $hsCard.Controls.Add($spark); Reg $spark 'spark' | Out-Null
+$lblHist = New-Object LxLabel; $lblHist.SetBounds(16, 86, 262, 116); $lblHist.Font = New-Object Drawing.Font('Consolas', 9); $lblHist.AutoEllipsis = $false; $lblHist.BackColor = [Drawing.Color]::Transparent; $hsCard.Controls.Add($lblHist); Reg $lblHist 'text' | Out-Null
 
 # ======================= Tema =======================
 function Style-Btn($b) {
     $t = $script:TC
     switch ($b.Tag) {
         'btn' { $b.Fill = $t.ctl; $b.Hover = $t.hover; $b.Fore = $t.tx; $b.Border = $t.bd2 }
+        'play' { $b.Fill = $t.acc; $b.Fill2 = (Col '#ff9f45'); $b.Hover = [LxUtil]::Blend($t.acc, [Drawing.Color]::White, 0.2); $b.Fore = (Col '#2a0418'); $b.Border = $t.acc }
         'btnacc' { $b.Fill = $t.acc; $b.Hover = [LxUtil]::Blend($t.acc, [Drawing.Color]::White, 0.18); $b.Fore = $t.accfg; $b.Border = $t.acc }
         'seg' {
             if ($b.Selected) { $b.Fill = $t.acc; $b.Hover = $t.acc; $b.Fore = $t.accfg; $b.Border = $t.acc }
@@ -1073,16 +1572,30 @@ function Style-Btn($b) {
     }
     $b.Invalidate()
 }
+function Style-Art($c) {
+    $t = $script:TC
+    $c.ColTop = $t.sky1; $c.ColBottom = $t.sky2; $c.BackColor = $t.sky1; $c.GroundCol = $t.ground; $c.PalmCol = $t.palm
+    if ($c.Tag -eq 'hart') { $c.ColTop = $t.hero1; $c.ColBottom = $t.hero1; $c.BackColor = $t.hero1; $c.GroundCol = [LxUtil]::Blend($t.hero1, $t.side, 0.55) }
+    if ($c.Tag -eq 'art') { $c.ColTop = $t.side; $c.ColBottom = $t.side; $c.BackColor = $t.side; $c.GroundCol = $t.side }
+    $c.Vice = $true; $c.SunAlpha = 255; $c.Sun1 = $t.sun1; $c.Sun2 = $t.sun2; $c.Sun3 = $t.sun3; $c.GridCol = $t.grid; $c.BigPalms = $true
+    switch ($c.Tag) { 'art' { $c.SunRad = 62; $c.HorizonOff = 56 } 'hart' { $c.SunRad = 104; $c.HorizonOff = 54 } 'fart' { $c.SunRad = 48; $c.HorizonOff = 34 } 'bart' { $c.SunRad = 26; $c.HorizonOff = 24 } }
+    $c.Invalidate()
+}
 function Apply-Role($c) {
     $t = $script:TC
     switch ($c.Tag) {
-        'bg' { $c.ColTop = $t.win; $c.ColBottom = $t.win2; $c.BackColor = $t.win; $c.Vice = ($script:isVice -and $scrFolder.Visible); $c.Vice = $false; $c.Print = $script:isVice; if ($t.ContainsKey('print1')) { $c.Print1 = $t.print1; $c.Print2 = $t.print2; $c.Print3 = $t.print3 }; $c.PrintAlpha = $(if ($scrFolder.Visible) { if ($script:Cfg.theme -eq 'dark') { 105 } else { 120 } } else { if ($script:Cfg.theme -eq 'dark') { 58 } else { 78 } }); $c.SunAlpha = $(if ($script:Cfg.theme -eq 'dark') { 130 } else { 150 }); $c.Invalidate() }
-        'hdr' { $c.ColTop = $t.hdr1; $c.ColBottom = $t.hdr2; $c.BackColor = $t.hdr1; $c.Print = $true; $c.PrintScale = 0.42; $c.Print1 = $t.print1; $c.Print2 = $t.print2; $c.Print3 = $t.win; $c.PrintAlpha = 170; $c.Invalidate() }
-        'art' { $c.ColTop = $t.side; $c.ColBottom = $t.side; $c.BackColor = $t.side; $c.Vice = $true; $c.SunAlpha = 255; $c.SunRad = 78; $c.HorizonOff = 58; $c.Sun1 = $t.sun1; $c.Sun2 = $t.sun2; $c.Sun3 = $t.sun3; $c.GridCol = $t.grid; $c.BigPalms = $true; $c.PalmCol = $(if ($script:Cfg.theme -eq 'dark') { $t.win } else { Col '#3a0f2a' }); $c.Invalidate() }
+        'bg' { $c.ColTop = $t.win; $c.ColBottom = $t.win2; $c.BackColor = $t.win; $c.Vice = ($script:isVice -and $scrFolder.Visible); $c.Vice = $false; $c.Print = $false; if ($t.ContainsKey('print1')) { $c.Print1 = $t.print1; $c.Print2 = $t.print2; $c.Print3 = $t.print3 }; $c.PrintAlpha = $(if ($scrFolder.Visible) { if ($script:Cfg.theme -eq 'dark') { 105 } else { 120 } } else { if ($script:Cfg.theme -eq 'dark') { 16 } else { 34 } }); $c.SunAlpha = $(if ($script:Cfg.theme -eq 'dark') { 130 } else { 150 }); $c.Invalidate() }
+        'hdr' { $c.ColTop = $t.hdr1; $c.ColBottom = $t.hdr2; $c.BackColor = $t.hdr1; $c.Print = $true; $c.PrintScale = 0.42; $c.Print1 = $t.print1; $c.Print2 = $t.print2; $c.Print3 = $t.win; $c.PrintAlpha = $(if ($script:Cfg.theme -eq 'dark') { 55 } else { 170 }); $c.Invalidate() }
+        { $_ -in 'art', 'hart', 'fart', 'bart' } { Style-Art $c }
+        'hero' { $c.Fill = $t.hero1; $c.Fill2 = [Drawing.Color]::Empty; $c.Border = $t.bd2; $c.BackColor = $t.hero1; $c.Invalidate() }
+        { $_ -in 'pillok', 'pillwarn', 'pillerr' } { $dc = switch ($c.Tag) { 'pillok' { $t.ok } 'pillwarn' { $t.warn } default { Col '#e5484d' } }; $c.Fill = [LxUtil]::Blend($t.hero1, $dc, 0.16); $c.Fore = $dc; $c.Dot = $dc; $c.Invalidate() }
+        'pillchk' { $c.Fill = [LxUtil]::Blend($t.hero1, $t.tx, 0.10); $c.Fore = $t.tx; $c.Invalidate() }
         'strip' { $cols = @($t.s1, $t.s2, $t.s3, $t.s4) | Where-Object { $_ -is [Drawing.Color] }; $c.Colors = [Drawing.Color[]]$cols; $c.Invalidate() }
         'side' { $c.BackColor = $t.side }
         'win' { $c.BackColor = $t.win }
         'sep' { $c.BackColor = $t.bd }
+        'accbar' { $c.BackColor = $t.acc }
+        'spark' { $c.Ok = $t.ok; $c.Warn = $t.warn; $c.Line = $t.tx2; $c.Grid = $t.bd2; $c.Invalidate() }
         'tp' { $c.BackColor = [Drawing.Color]::Transparent }
         'card' { $c.Fill = $t.card; $c.Border = $t.bd; $c.BackColor = $t.card; $c.Invalidate() }
         'cardctl' { $c.Fill = $t.ctl; $c.Border = $t.bd2; $c.BackColor = $t.ctl; $c.Invalidate() }
@@ -1098,12 +1611,14 @@ function Apply-Role($c) {
         'warn' { $c.ForeColor = $t.warn }
         'head' {
             $c.ForeColor = $t.tx; $sz = [single]$c.Name
-            if ($script:isVice) { $c.Font = Get-Font ($sz * 0.95) $true $script:ScriptFont } else { $c.Font = Get-Font $sz $true }
+            $c.Font = Get-Font $sz $true 'xb'
         }
-        'chk' { $c.ForeColor = $t.tx }
+        'chk' { $c.ForeColor = $t.tx; if ($c -is [LxCheck]) { $c.Fore = $t.tx; $c.Box = $t.ctl; $c.BoxBorder = $t.bd2; $c.Accent = $t.acc; $c.AccentFore = $t.accfg; $c.Invalidate() } }
+        'combo' { $c.Fill = $t.ctl; $c.Fore = $t.tx; $c.Border = $t.bd2; $c.Hover = $t.hover; $c.Arrow = $t.ok; $r2 = $c.Renderer; $r2.Back = $t.side; $r2.Fore = $t.tx; $r2.Hot = $t.acc; $r2.HotFore = $t.accfg; $r2.Sel = $t.hover; $r2.Border = $t.bd2; $c.Invalidate() }
+        'scroll' { $c.BackColor = $t.win; $c.Bar.Track = [Drawing.Color]::FromArgb(40, $t.bd2); $c.Bar.Thumb = $t.bd2; $c.Bar.ThumbHot = $t.acc; $c.Bar.Invalidate() }
         'ctl' { $c.BackColor = $t.ctl; $c.ForeColor = $t.tx }
         'link' { $c.LinkColor = $t.acc; $c.ActiveLinkColor = $t.acc; $c.ForeColor = $t.tx2 }
-        { $_ -in 'btn', 'btnacc', 'seg', 'nav', 'swatch' } { Style-Btn $c }
+        { $_ -in 'btn', 'btnacc', 'play', 'seg', 'nav', 'swatch' } { Style-Btn $c }
     }
 }
 function Apply-Theme {
@@ -1113,7 +1628,7 @@ function Apply-Theme {
     $script:TC = $t; $script:isVice = ($pal -eq 'tommy')
     $form.SuspendLayout()
     $form.BackColor = $t.win
-    foreach ($c in @($script:Reg) + @($script:Dyn) + @($script:DynF.img) + @($script:DynF.adv) + @($script:DynS) + @($script:DynB) + @($script:DynBS)) { Apply-Role $c }
+    foreach ($c in @($script:Reg) + @($script:Dyn) + @($script:DynF.img) + @($script:DynF.adv) + @($script:DynS) + @($script:DynB) + @($script:DynBS) + @($script:HeroPills)) { Apply-Role $c }
     $btnLight.Selected = ($th -eq 'light'); $btnDark.Selected = ($th -eq 'dark'); Style-Btn $btnLight; Style-Btn $btnDark
     Update-Badge
     Set-Status
@@ -1122,7 +1637,7 @@ function Apply-Theme {
 
 # ======================= Logica =======================
 # ---- tela de atualizacao (sobreposicao) ----
-$pnlUpd = Mk-Panel $form 0 46 1060 794 'win'; $pnlUpd.Visible = $false
+$pnlUpd = Mk-Panel $form 0 0 1060 858 'win'; $pnlUpd.Visible = $false
 $uCard = Mk-Card $pnlUpd 250 130 560 520 'card' $script:Reg 12
 Mk-Label $uCard 'Atualizar o Larp' 28 20 504 40 'head' 18 $true | Out-Null
 $uVer = Mk-Label $uCard '' 28 64 504 22 'acc' 10 $true
@@ -1137,7 +1652,7 @@ $uBtnCancel = Mk-Btn $uCard 'Agora não' 212 460 110 40 'btn' 9.5
 $uBtnGo = Mk-Btn $uCard 'Atualizar agora' 332 460 200 40 'btnacc' 10
 $script:updBusy = $false; $script:updCancel = $false; $script:updDone = $false
 # ---- tela de carregamento (sobreposicao) ----
-$pnlLoad = Mk-Panel $form 0 46 1060 794 'win'; $pnlLoad.Visible = $false
+$pnlLoad = Mk-Panel $form 0 0 1060 858 'win'; $pnlLoad.Visible = $false
 $lCard = Mk-Card $pnlLoad 250 160 560 440 'card' $script:Reg 12
 Mk-Label $lCard 'Carregando o jogo' 28 20 504 40 'head' 18 $true | Out-Null
 $lSub = Mk-Label $lCard '' 28 64 504 40 'acc' 9 $true; $lSub.AutoEllipsis = $false
@@ -1152,8 +1667,8 @@ $script:LoadPts = New-Object Collections.ArrayList
 $script:LoadShown = $false
 
 $script:inSync = $false
-$script:Lists = @{ img = $pnlList; adv = (Mk-Panel $pnlF10 0 46 802 564 'win') }
-$script:Lists.adv.AutoScroll = $true; $script:Lists.adv.Visible = $false
+$script:Lists = @{ img = $pnlList; adv = (Mk-Scroll $pnlF10 0 82 802 528).Inner }
+$script:Lists.adv.AutoScroll = $true; $script:Lists.adv.Visible = $false; $script:Lists.adv.Parent.Visible = $false
 $script:DynF = @{ img = (New-Object Collections.ArrayList); adv = (New-Object Collections.ArrayList) }
 $script:F10Items = @{ img = @(); adv = @() }
 $script:F10Rows = @{ img = @{}; adv = @{} }
@@ -1172,6 +1687,16 @@ function Update-Badge {
     if ($script:TC) { $lblBadge.BackColor = $script:TC.acc; $lblBadge.ForeColor = $script:TC.accfg }
     else { $lblBadge.BackColor = [Drawing.ColorTranslator]::FromHtml('#19b8a6'); $lblBadge.ForeColor = [Drawing.ColorTranslator]::FromHtml('#04252b') }
 }
+function Update-Applied {
+    if (-not $cfgCards) { return }
+    $S = $script:S
+    $up = [string]$S.f10['upscaler']; if (-not $up) { $up = 'fsr' }
+    $upT = if ($up -in 'fsr', 'dlss') { $up.ToUpper() } else { Tr $up }
+    $md = [string]$S.f10['upscaler_mode']
+    $keys = 'Modo de console', 'Taxa de quadros', 'Limite de VRAM', 'Upscaler'
+    $vals = (ModeName $S.mode), "$($S.fps) fps", $(if ($S.bdef) { 'padrão do Larp' } else { "$($S.budget) MB" }), ($upT + $(if ($md) { ' · ' + (Tr $md) } else { '' }))
+    foreach ($i in 0..3) { $cfgCards[$i][1].Text = $keys[$i]; $cfgCards[$i][2].Text = $vals[$i] }
+}
 function Set-Status {
     $S = $script:S; $rec = $script:Rec
     $ok = ($S.mode -eq $rec.Mode -and $S.fps -eq $rec.Fps -and -not $S.bdef -and $S.budget -eq $rec.Budget)
@@ -1179,16 +1704,71 @@ function Set-Status {
     if ($script:Ini) { foreach ($k in $rec.F10.Keys) { if ($script:Ini.ByKey.ContainsKey($k) -and $S.f10[$k] -ne $rec.F10[$k]) { $ok = $false } } }
     if ($ok) { $lblRecState.Text = ([string][char]0x2714) + ' Recomendado aplicado'; $lblRecState.Tag = 'ok' } else { $lblRecState.Text = 'Você alterou valores manualmente'; $lblRecState.Tag = 'warn' }
     if ($script:TC) { Apply-Role $lblRecState }
+    Update-Applied
 }
 
 # ---------- aba Recomendado ----------
+function Update-LastSession {
+    $h = @(); try { $h = @(Read-Hist | Where-Object { $_.Enough }) } catch {}
+    if ($h.Count -eq 0) {
+        $lblLsScore.Text = '--'; $lblLsOf.Left = $lblLsScore.Right + 6; $barLs.Ratio = 0; $barLs.Invalidate()
+        $lsRows[0].Text = '--'; $lsRows[1].Text = '--'; $lsRows[0].Tag = 'text'; $lsRows[1].Tag = 'text'; if ($script:TC) { Apply-Role $lsRows[0]; Apply-Role $lsRows[1] }; $lblLsWhen.Text = 'Jogue uma sessão para o launcher dar a nota.'; return
+    }
+    $e = $h[-1]; $sc = [double]$e.Score
+    $lblLsScore.Text = ('{0:N1}' -f $sc); $lblLsOf.Left = $lblLsScore.Right + 6
+    $barLs.Ratio = [math]::Max(0.03, [math]::Min(1.0, $sc / 10.0)); $barLs.AccessibleName = $(if ($sc -ge 7.5) { 'okfill' } elseif ($sc -ge 4.5) { 'warnfill' } else { 'errfill' })
+    if ($script:TC) { Apply-Role $barLs }
+    $low = $null; $pth = Join-Path $script:sessDir $e.File
+    if ($script:LsCache -and $script:LsCache.F -eq $pth) { $low = $script:LsCache.L }
+    elseif (Test-Path $pth) { try { $pp = Get-Perf (Read-LogFull $pth); if ($pp.Enough) { $low = $pp.Low1 } } catch {}; $script:LsCache = @{ F = $pth; L = $low } }
+    $okA = ([double]$e.AvgFps -ge [double]$script:S.ptarget)
+    $lsRows[0].Text = ($(if ($okA) { [string][char]0x2713 } else { [string][char]0x25BC }) + ' {0:N0} fps · meta {1}' -f [double]$e.AvgFps, $script:S.ptarget); $lsRows[0].Tag = $(if ($okA) { 'ok' } else { 'warn' })
+    if ($null -ne $low) { $okL = ([double]$low -ge [double]$script:S.plow); $lsRows[1].Text = ($(if ($okL) { [string][char]0x2713 } else { [string][char]0x25BC }) + ' {0:N0} fps · meta {1}' -f [double]$low, $script:S.plow); $lsRows[1].Tag = $(if ($okL) { 'ok' } else { 'warn' }) }
+    else { $lsRows[1].Text = '--'; $lsRows[1].Tag = 'text' }
+    if ($script:TC) { Apply-Role $lsRows[0]; Apply-Role $lsRows[1] }
+    $lblLsWhen.Text = 'Sessão de ' + ([datetime]$e.When).ToString('dd/MM') + ' às ' + ([datetime]$e.When).ToString('HH:mm') + '.'
+}
+function Update-Hero {
+    $chk = @(); try { $chk = @(Get-Checks) } catch {}
+    $nW = @($chk | Where-Object { $_.L -eq 'warn' }).Count; $nE = @($chk | Where-Object { $_.L -eq 'err' }).Count
+    if ($nE -gt 0) { $st = 'err'; $pillStatus.Text = 'Precisa de atenção'; $lblHeroTitle.Text = 'Falta resolver algo antes de jogar' }
+    elseif ($nW -gt 0) { $st = 'warn'; $pillStatus.Text = 'Pronto, com avisos'; $lblHeroTitle.Text = 'Quase tudo certo com o seu PC' }
+    else { $st = 'ok'; $pillStatus.Text = 'Pronto para jogar'; $lblHeroTitle.Text = 'Tudo certo com o seu PC' }
+    $pillStatus.Tag = 'pill' + $st; $pillStatus.Dot = [Drawing.Color]::White; $pillStatus.AutoWidth()
+    if ($script:TC) { Apply-Role $pillStatus }
+    $btnHeroGo.Text = $(if ($nE -gt 0) { 'Resolver problemas' } elseif ($nW -gt 0) { 'Resolver avisos' } else { 'Ver diagnóstico' })
+    $act = $null; foreach ($k in $script:PRESETS.Keys) { if (Test-PresetActive $k) { $act = $script:PRESETS[$k].N; break } }
+    $up = if ($script:HW.Vendor -eq 'NVIDIA') { 'DLSS' } else { 'FSR' }
+    $lblHeroSub.Text = ("Perfil {0}, {1} fps, {2} com geração de quadros." -f $(if ($act) { $act } else { 'personalizado' }), $script:S.fps, $up) + $(if ($nE -gt 0) { ' Veja os problemas em Diagnóstico.' } elseif ($nW -gt 0) { ' Veja os avisos em Diagnóstico.' } else { ' Nada precisa de ajuste.' })
+    foreach ($p in @($script:HeroPills)) { $heroCard.Controls.Remove($p); $p.Dispose() }
+    $script:HeroPills.Clear()
+    $groups = @(@('Arquivos do jogo', 'game_scarlett|\.rpf|Pacote Larp'), @($up, 'FSR|DLSS|Streamline'), @('Controle', 'ontrole'), @('Espaço em disco', 'Espaço livre'))
+    $x = 32; $y = 222
+    foreach ($gp in $groups) {
+        $m = @($chk | Where-Object { $_.T -match $gp[1] -and $_.L -in 'ok', 'warn', 'err' })
+        if ($m.Count -eq 0) { continue }
+        $lv = if (@($m | Where-Object { $_.L -eq 'err' }).Count) { 'err' } elseif (@($m | Where-Object { $_.L -eq 'warn' }).Count) { 'warn' } else { 'ok' }
+        $txt = $gp[0]; if ($txt -eq 'Controle') { $txt = $(if ($lv -eq 'ok') { 'Controle conectado' } else { 'Controle sem XInput' }) }
+        $pl = New-Object LxPill; $pl.Text = $txt; $pl.Font = Get-Font 8.5 $true; $pl.Height = 28; $pl.Tag = 'pill' + $lv; $pl.Dot = [Drawing.Color]::White
+        $heroCard.Controls.Add($pl); $pl.AutoWidth()
+        if ($x + $pl.Width -gt 460) { $x = 32; $y += 36 }
+        $pl.Location = New-Object Drawing.Point($x, $y); $x += $pl.Width + 8
+        $pl.Cursor = [Windows.Forms.Cursors]::Hand; $pl.Add_Click({ Show-Tab 'check' }); $script:Tip0.SetToolTip($pl, (@($m | ForEach-Object { $_.T }) -join "`r`n"))
+        [void]$script:HeroPills.Add($pl); if ($script:TC) { Apply-Role $pl }
+    }
+    Update-LastSession
+}
 function Update-RecTab {
     $hw = $script:HW; $rec = $script:Rec
     Update-Badge
     $lblTier.Text = $rec.Tier; $lblGpu.Text = $hw.Gpu
-    $k = 'VRAM', 'Driver', 'CPU', 'RAM'
-    $v = "$($hw.VramGB) GB", $hw.Driver, "$($hw.Cpu) ($($hw.Cores)n/$($hw.Threads)t)", "$($hw.RamGB) GB"
-    foreach ($i in 0..3) { $hwKeys[$i].Text = $k[$i]; $hwVals[$i].Text = $v[$i] }
+    $k = 'Placa de vídeo', 'Processador', 'Memória', 'Controle', 'Driver da placa'
+    $gs = ($hw.Gpu -replace '^(AMD Radeon|NVIDIA GeForce|AMD|NVIDIA)\s+', '')
+    $cs2 = (($hw.Cpu -replace '\(R\)|\(TM\)|\bAMD\b|\bIntel\b|\d+-Core Processor|\bProcessor\b|\bCPU\b.*$', '') -replace '\s+', ' ').Trim()
+    $pad = $null; try { $pad = Get-PadInfo } catch {}
+    $pt = if ($pad -and $pad.Slots.Count -gt 0) { 'XInput conectado' } elseif ($pad -and $pad.Names.Count -gt 0) { 'sem XInput' } else { 'nenhum' }
+    $v = "$gs · $($hw.VramGB) GB", $cs2, "$($hw.RamGB) GB", $pt, $(if ($hw.Driver) { [string]$hw.Driver } else { $hw.Vendor })
+    foreach ($i in 0..4) { $hwKeys[$i].Text = $k[$i]; $hwVals[$i].Text = $v[$i] }
     $isNv = ($hw.Vendor -eq 'NVIDIA')
     $lblVT.Text = 'Ajustes específicos · ' + $(if ($isNv) { 'NVIDIA' } else { 'AMD' })
     if ($isNv) {
@@ -1203,17 +1783,59 @@ function Update-RecTab {
     $cc = @(
         @('Modo de console', (ModeName $rec.Mode), $(if ($rec.Mode -eq 'S') { 'indicado para até 12 GB de VRAM' } else { 'indicado para 16 GB ou mais' })),
         @('Taxa de quadros', "$($rec.Fps) fps", $(if ($rec.Fps -lt 60) { "$($rec.Fps) fps constantes (1% estável)" } else { 'meta de 60 fps' })),
-        @('Stream budget', "$($rec.Budget) MB", 'limite de VRAM para texturas e geometria'),
-        @('Upscaler + frame gen.', "$up · $(Tr $rec.UpM)", $(if ($isNv) { 'geração de quadros 2x com Reflex' } else { 'geração de quadros 2x' }))
+        @('Limite de VRAM', "$($rec.Budget) MB", 'limite de VRAM para texturas e geometria'),
+        @('Upscaler', "$up · $(Tr $rec.UpM)", $(if ($isNv) { 'geração de quadros 2x com Reflex' } else { 'geração de quadros 2x' }))
     )
-    foreach ($i in 0..3) { $cfgCards[$i][1].Text = $cc[$i][0]; $cfgCards[$i][2].Text = $cc[$i][1]; $cfgCards[$i][3].Text = $cc[$i][2] }
+    if ($cfgCards) { foreach ($i in 0..3) { $cfgCards[$i][1].Text = $cc[$i][0]; $cfgCards[$i][2].Text = $cc[$i][1]; $cfgCards[$i][3].Text = $cc[$i][2] } }
     $lblTip.Text = "Menu F10 do jogo: upscaler $up em modo $($rec.Up) (evite ""nativo"") e geração de quadros 2x. Esses valores já ficam preenchidos na aba ""Ajustes manuais""."
     $lblNotes.Text = ($rec.Notes -join "`r`n")
-    $lblPath.Text = Get-GameDir
+    $lblPath.Text = Get-GameDir; $lblBldVal.Text = Get-GameDir
     Set-Status
+    Update-Hero
 }
 
-# ---------- aba Ajustes manuais: Básico ----------
+# ---------- aba Gráficos: Básico ----------
+function Get-PadText {
+    if (-not $script:PadTxt) {
+        $r = @{ T = 'nenhum detectado'; R = 'text' }
+        try {
+            $pd = Get-PadInfo
+            if ($pd.Slots.Count -gt 0) { $r = @{ T = 'XInput conectado'; R = 'ok' } }
+            elseif ($pd.Names.Count -gt 0) { $r = @{ T = $(if (Test-Path (Join-Path $here 'bin\SDL3.dll')) { 'fora do XInput (SDL3 instalado)' } else { 'fora do XInput (falta SDL3)' }); R = 'warn' } }
+        } catch {}
+        $script:PadTxt = $r
+    }
+    $script:PadTxt
+}
+function Update-BasicState {
+    $hw = $script:HW; $S = $script:S; $isNv = ($hw.Vendor -eq 'NVIDIA')
+    $gs = ($hw.Gpu -replace '^(AMD Radeon|NVIDIA GeForce|AMD|NVIDIA)\s+', '')
+    $rows = @(@('Placa de vídeo', "$gs · $($hw.VramGB) GB", 'text'), @('Driver', $(if ($hw.Driver) { [string]$hw.Driver } else { 'não identificado' }), 'text'))
+    if ($isNv) {
+        $okN = (Test-Path (Join-Path $here 'bin\dlss')) -and (Test-Path (Join-Path $here 'bin\streamline'))
+        $rows += , @('DLSS / Streamline', $(if ($okN) { 'presentes no pacote' } else { 'faltando no pacote' }), $(if ($okN) { 'ok' } else { 'err' }))
+    } else {
+        $okF = Test-Path (Join-Path $here 'bin\fsr\amd_fidelityfx_upscaler_dx12.dll')
+        $rows += , @('FSR (upscaler)', $(if ($okF) { 'presente (bin\fsr)' } else { 'ausente: use o pacote FULL' }), $(if ($okF) { 'ok' } else { 'err' }))
+        $rows += , @('Frame generation', ('FSR · versão ' + $S.fg), 'text')
+        $pt = Get-PadText; $rows += , @('Controle', $pt.T, $pt.R)
+    }
+    $top = 440 - 14 - $rows.Count * 24 - 26
+    $stCap.Top = $top
+    foreach ($i in 0..4) {
+        if ($i -lt $rows.Count) {
+            $stKeys[$i].Visible = $true; $stVals[$i].Visible = $true
+            $stKeys[$i].Text = $rows[$i][0]; $stVals[$i].Text = $rows[$i][1]; $stVals[$i].Tag = $rows[$i][2]
+            $stKeys[$i].Top = $top + 26 + $i * 24; $stVals[$i].Top = $top + 26 + $i * 24
+            if ($script:TC) { Apply-Role $stVals[$i] }
+        } else { $stKeys[$i].Visible = $false; $stVals[$i].Visible = $false }
+    }
+    $dflt = { param($k) $v = [string]$S.f10[$k]; if (-not $v -or $v -eq 'default') { 'padrão do jogo' } else { Tr $v } }
+    $cap = 'Resolução', 'Upscaler', 'Taxa de quadros', 'Geração de quadros', 'Stream budget'
+    $up = (& $dflt 'upscaler'); $um = (& $dflt 'upscaler_mode')
+    $val = (& $dflt 'resolution'), $(if ($um -eq 'padrão do jogo') { $up } else { "$up · $um" }), "$($S.fps) fps", (& $dflt 'frame_generation'), $(if ($S.bdef) { 'padrão do jogo' } else { "$($S.budget) MB" })
+    foreach ($i in 0..4) { $sumKeys[$i].Text = $cap[$i]; $sumVals[$i].Text = $val[$i] }
+}
 function Sync-Basic {
     $S = $script:S; $rec = $script:Rec
     foreach ($c in $script:Reg) {
@@ -1234,6 +1856,7 @@ function Sync-Basic {
     Set-Rec $lnkNv ("recomendado: $($rec.NvMb) MB") ($S.nvmb -ne $rec.NvMb) { $script:S.nvmb = $script:Rec.NvMb; Sync-All }
     Set-Rec $lnkProf ('recomendado: ' + $script:PROF[$rec.Prof].N) ($S.prof -ne $rec.Prof) { $script:S.prof = $script:Rec.Prof; Sync-All }
     $lblProfD.Text = $script:PROF[[int]$S.prof].D
+    Update-BasicState
 }
 function Set-SegValue($group, $value) {
     if ($group -in 'fps', 'nvmb', 'prof', 'ptarget', 'plow') { $script:S[$group] = [int]$value } else { $script:S[$group] = [string]$value }
@@ -1242,7 +1865,7 @@ function Set-SegValue($group, $value) {
 }
 function Sync-All { Sync-Basic; Sync-F10Values; Set-Status }
 
-# ---------- aba Ajustes manuais: F10 ----------
+# ---------- aba Gráficos: F10 ----------
 function Get-F10Defs($which) {
     $defs = New-Object Collections.ArrayList
     if (-not $script:Ini) { return $defs }
@@ -1278,6 +1901,7 @@ function Update-RowRec($which, $key) {
     $differs = (-not $row.Locked) -and ($cur -ne $rec)
     $sb = { $script:S.f10[$key] = $rec; Sync-F10Row $which $key; Set-Status }.GetNewClosure()
     Set-Rec $row.Link ('rec.: ' + (Tr $rec)) $differs $sb -HideSame
+    if ($row.Card) { $row.Card.Mark = [bool]$differs; if ($script:TC) { $row.Card.MarkColor = $script:TC.acc }; $row.Card.Invalidate() }
 }
 function Sync-F10Row($which, $key) {
     $row = $script:F10Rows[$which][$key]; if (-not $row) { return }
@@ -1300,11 +1924,13 @@ function Build-F10($which) {
             $h = Mk-Label $list $d.Group 0 0 780 20 'acc' 8 $true $dl
             [void]$items.Add(@{ T = 'head'; Ctl = $h; Group = $d.Group }); $lastGroup = $d.Group
         }
-        $card = Mk-Card $list 0 0 384 64 'card' $dl 8
+        $card = Mk-Card $list 0 0 384 74 'card' $dl 8
         Mk-Label $card $d.Label 12 6 224 18 'text' 9 $true $dl | Out-Null
-        $ds = Mk-Label $card $d.Desc 12 26 200 36 'muted' 7.5 $false $dl; $ds.AutoEllipsis = $false
+        $ds = Mk-Label $card $d.Desc 12 26 222 28 'muted' 7.5 $false $dl; $ds.AutoEllipsis = $false; $script:Tip0.SetToolTip($ds, [string]$d.Desc)
+        $lvl = Get-F10Impact $d.Key
+        if ($lvl -gt 0) { $il3 = Mk-Label $card ('Impacto: ' + @('', 'baixo', 'médio', 'alto')[$lvl]) 12 56 100 14 @('', 'ok', 'warn', 'err')[$lvl] 7.5 $true $dl; $il3.AutoEllipsis = $false; $script:Tip0.SetToolTip($il3, 'Estimativa do launcher de quanto esta opção pesa no fps (não é medida).') }
         $cb = Mk-Combo $card 240 8 134 $dl; $cb.Name = "$which|$($d.Key)"
-        $lk = Mk-Link $card 214 40 160 18 $dl
+        $lk = Mk-Link $card 110 54 266 18 $dl
         $vals = @($d.Values)
         if ($d.Locked) { $cb.Enabled = $false }
         $disp = @($vals | ForEach-Object { Tr $_ })
@@ -1313,7 +1939,7 @@ function Build-F10($which) {
                 if ($script:inSync -or $null -eq $s.SelectedItem) { return }
                 $p = $s.Name.Split('|', 2); $script:S.f10[$p[1]] = TrBack ([string]$s.SelectedItem)
                 Update-RowRec $p[0] $p[1]; Set-Status })
-        $script:F10Rows[$which][$d.Key] = @{ Combo = $cb; Link = $lk; Locked = $d.Locked }
+        $script:F10Rows[$which][$d.Key] = @{ Combo = $cb; Link = $lk; Locked = $d.Locked; Card = $card }
         [void]$items.Add(@{ T = 'row'; Ctl = $card; Group = $d.Group; Text = ("$($d.Key) $($d.Label) $($d.Desc)").ToLower() })
     }
     $script:F10Items[$which] = $items
@@ -1322,24 +1948,52 @@ function Build-F10($which) {
     Sync-F10Values
     Layout-F10 $which
 }
+function Set-F10Chip($name) {
+    $script:F10Chip = $name
+    foreach ($k in $chipBtns.Keys) { $chipBtns[$k].Selected = ($k -eq $name); Style-Btn $chipBtns[$k] }
+}
+function Restore-F10All {
+    $w = $script:S.sub; if ($w -notin 'img', 'adv' -or -not $script:F10Rows[$w]) { return }
+    $n = 0
+    foreach ($k in @($script:F10Rows[$w].Keys)) {
+        if ($script:F10Rows[$w][$k].Locked) { continue }
+        $rc = Get-RecF10 $k
+        if ([string]$script:S.f10[$k] -ne $rc) { $script:S.f10[$k] = $rc; $n++ }
+    }
+    Sync-F10Values; Set-Status; Layout-F10 $w
+    Show-Msg ($(if ($n -eq 0) { 'Tudo já estava no recomendado' } else { "$n opç" + $(if ($n -eq 1) { 'ão voltou' } else { 'ões voltaram' }) + ' ao recomendado: clique em Salvar ou JOGAR' }))
+}
+function Get-F10Impact($key) {
+    # estimativa do launcher pelo nome da opcao (0 = sem destaque, 1 baixo, 2 medio, 3 alto); nao e medida
+    $rules = @(
+        @(0, '^(language|frame_rate|desired_fps|graphics_quality_preset|pipeline_cache_dir|keep_graphics_pipelines|damage_models_enabled|first_person|hud_)'),
+        @(3, '^(resolution|upscaler_mode|scaling_mode|global_illumination|volumetrics_(quality|lighting|raymarch)|rt_|bvh_|reflection_quality|directional_shadow_quality|ssro_|frame_generation|frame_generator)'),
+        @(1, '^(motion_blur|texture_|upscaler_sharpening|sharpen|exposure|gamma|sync_interval|map_msaa|vrs_|timecycle|small_cull|object_detail|grass_lod|people_|weapon_|imposter|decoration_|lens_flares|async_|transfer_|nvapi|reflex|antilag)'),
+        @(2, '(shadow|lighting|water_|tessellation|tree_|mirror|particle|subsurface|taa|vehicle|hair|fur_|decal|pom_|alpha_transmission|deepsurface|world_height)')
+    )
+    foreach ($r in $rules) { if ($key -match $r[1]) { return [int]$r[0] } }
+    0
+}
 function Layout-F10($which) {
     $list = $script:Lists[$which]; $items = $script:F10Items[$which]
     $f = $txtFilter.Text.Trim().ToLower()
+    $pass = { param($it) ((-not $f) -or $it.Text.Contains($f)) -and ($script:F10Chip -eq 'all' -or ($script:F10Chip -eq 'changed' -and $it.Ctl.Mark) -or ($script:F10Chip -eq 'untested' -and [string]$it.Group -like 'NÃO TESTADAS*')) }
     $list.SuspendLayout()
-    $y = 0; $col = 0
+    $y = 0; $col = 0; $nVis = 0; $nTot = 0
     foreach ($it in $items) {
         if ($it.T -eq 'head') {
-            $any = @($items | Where-Object { $_.T -eq 'row' -and $_.Group -eq $it.Group -and (-not $f -or $_.Text.Contains($f)) }).Count -gt 0
-            if ($col -eq 1) { $col = 0; $y += 72 }
+            $any = @($items | Where-Object { $_.T -eq 'row' -and $_.Group -eq $it.Group -and (& $pass $_) }).Count -gt 0
+            if ($col -eq 1) { $col = 0; $y += 82 }
             $it.Ctl.Visible = $any
             if ($any) { $it.Ctl.Location = New-Object Drawing.Point(0, ($y + 4)); $y += 28 }
         } else {
-            $show = (-not $f -or $it.Text.Contains($f))
+            $show = [bool](& $pass $it); $nTot++; if ($show) { $nVis++ }
             $it.Ctl.Visible = $show
-            if ($show) { $it.Ctl.Location = New-Object Drawing.Point(($col * 394), $y); $col++; if ($col -eq 2) { $col = 0; $y += 72 } }
+            if ($show) { $it.Ctl.Location = New-Object Drawing.Point(($col * 394), $y); $col++; if ($col -eq 2) { $col = 0; $y += 82 } }
         }
     }
-    if ($col -eq 1) { $y += 72 }
+    if ($col -eq 1) { $y += 82 }
+    $lblFCount.Text = "$nVis de $nTot"
     $list.AutoScrollMinSize = New-Object Drawing.Size(0, ($y + 8))
     $list.ResumeLayout($true)
 }
@@ -1347,41 +2001,117 @@ function Show-Sub($sub) {
     $script:S.sub = $sub
     foreach ($k in $subBtns.Keys) { $subBtns[$k].Selected = ($k -eq $sub); Style-Btn $subBtns[$k] }
     $pnlBasic.Visible = ($sub -eq 'basic'); $pnlF10.Visible = ($sub -ne 'basic')
+    $chipBtns['untested'].Visible = ($sub -eq 'adv'); if ($sub -ne 'adv' -and $script:F10Chip -eq 'untested') { Set-F10Chip 'all' }
     if ($sub -ne 'basic') {
         if (-not $script:Ini) {
             $lblF10Note.Text = 'O settings.ini do jogo ainda não existe. Abra o jogo uma vez para ele ser criado e depois volte aqui.'
-            foreach ($w in 'img', 'adv') { $script:Lists[$w].Visible = $false }
+            foreach ($w in 'img', 'adv') { $script:Lists[$w].Visible = $false; $script:Lists[$w].Parent.Visible = $false }
             return
         }
         $lblF10Note.Text = $(if ($sub -eq 'adv') { 'Todas as outras opções do settings.ini (nomes originais do jogo). As marcadas como "não testadas" podem não ter efeito: use por sua conta.' } else { 'Gravadas em data\<jogo>\settings.ini, as mesmas opções do menu F10. "padrão do jogo" deixa o valor original. Valem ao abrir o jogo e também dentro dele.' })
         if (-not $script:F10Items[$sub] -or $script:F10Items[$sub].Count -eq 0) { Build-F10 $sub } else { Layout-F10 $sub }
-        $script:Lists.img.Visible = ($sub -eq 'img'); $script:Lists.adv.Visible = ($sub -eq 'adv')
+        $script:Lists.img.Parent.Visible = ($sub -eq 'img'); $script:Lists.adv.Parent.Visible = ($sub -eq 'adv'); $script:Lists.img.Visible = ($sub -eq 'img'); $script:Lists.adv.Visible = ($sub -eq 'adv')
     }
 }
 function Show-Tab($tab) {
     $script:S.tab = $tab
+    $form.SuspendLayout()
     foreach ($k in $navTabs.Keys) { $navTabs[$k].Selected = ($k -eq $tab); Style-Btn $navTabs[$k] }
     $pnlRec.Visible = ($tab -eq 'rec'); $pnlMan.Visible = ($tab -eq 'manual'); $pnlOpt.Visible = ($tab -eq 'opt'); $pnlPerf.Visible = ($tab -eq 'perf'); $pnlChk.Visible = ($tab -eq 'check'); $pnlBld.Visible = ($tab -eq 'builds')
     if ($tab -eq 'manual') { Show-Sub $script:S.sub }
     if ($tab -eq 'check') { Update-Checks }
     if ($tab -eq 'builds') { Update-BuildsTab }
-    if ($tab -eq 'rec') { Update-OptTab }
+    if ($tab -eq 'rec') { Update-OptTab; Update-Hero }
     if ($tab -eq 'perf') { Update-PerfTab }
+    $form.ResumeLayout($true); $scrMain.Invalidate($true)
+}
+function Click-Ctl($c) { [void]$c.GetType().GetMethod('OnClick', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($c, @([EventArgs]::Empty)) }
+function Get-CheckAction($c) {
+    if ($c.L -notin 'warn', 'err') { return $null }
+    $t = [string]$c.T
+    if ($t -match 'Pasta não encontrada|game_scarlett_master\.exe não está') { return @{ N = 'Trocar pasta'; A = { Show-Screen 'folder' } } }
+    if ($t -match 'ontrole.*(XInput|SDL3)|SDL3') {
+        if (Test-NeedSdl) { return @{ N = 'Instalar SDL3'; A = { Click-Ctl $btnSdl } } }
+        return @{ N = 'Ver opções'; A = { Set-F10Chip 'all'; $script:S.sub = 'basic'; Show-Tab 'manual' } }
+    }
+    if ($t -match 'disponível') { return @{ N = 'Atualizar'; A = { Do-Update } } }
+    if ($t -match 'SHA-256|larp\.exe não encontrado') { return @{ N = 'Ver port'; A = { Show-Tab 'builds' } } }
+    if ($t -match 'streamline') { return @{ N = 'Abrir pasta'; A = { $d = Join-Path (Split-Path -Parent $lxDir) 'CONFIGURAÇÃO'; if (Test-Path $d) { Start-Process explorer.exe -ArgumentList ('"' + $d + '"') } } } }
+    if ($t -match 'stream_budget|bin\\(fsr|dlss)|Perfil') { return @{ N = 'Ajustar'; A = { $script:S.sub = 'basic'; Show-Tab 'manual' } } }
+    $null
+}
+function Get-CheckGroup($c) {
+    $t = [string]$c.T
+    if ($t -match '^Dica') { 'Dicas' }
+    elseif ($t -match 'ontrole|SDL3|XInput') { 'Controle' }
+    elseif ($t -match 'GPU|RAM|Espaço|Pouco espaco|stream_budget|Perfil para|VRAM') { 'Hardware' }
+    elseif ($t -match 'sessão|Última|Último|play\.log|crash') { 'Sessão' }
+    else { 'Jogo' }
 }
 function Update-Checks {
     try { $btnSdl.Visible = [bool](Test-NeedSdl) } catch {}
     $chkList.Controls.Clear(); $script:Dyn.Clear()
-    $items = @(Get-Checks); $y = 10; $warn = 0; $err = 0
-    foreach ($c in $items) {
-        $role = switch ($c.L) { 'ok' { 'ok' } 'warn' { 'warn' } 'err' { 'err' } default { 'muted' } }
-        $sym = switch ($c.L) { 'ok' { [string][char]0x2714 } 'warn' { [string][char]0x26A0 } 'err' { [string][char]0x2716 } default { 'i' } }
-        $a = Mk-Label $chkList $sym 16 $y 22 20 $role 10 $true $script:Dyn
-        $b = Mk-Label $chkList $c.T 44 $y 740 20 'text' 9 $false $script:Dyn
-        $a.TextAlign = 'MiddleCenter'; $b.TextAlign = 'MiddleLeft'
-        $y += 24; if ($c.L -eq 'warn') { $warn++ } elseif ($c.L -eq 'err') { $err++ }
+    $items = @(Get-Checks); $warn = 0; $err = 0
+    foreach ($c in $items) { if ($c.L -eq 'warn') { $warn++ } elseif ($c.L -eq 'err') { $err++ } }
+    # agrupa por categoria; grupos com erro/aviso primeiro; dentro do grupo, erros e avisos antes; dicas por ultimo
+    $rank = @{ err = 0; warn = 1; ok = 2; info = 3 }; $order = @('Jogo', 'Hardware', 'Controle', 'Sessão'); $idx = 0
+    $rows = @($items | ForEach-Object { [pscustomobject]@{ I = $idx++; G = (Get-CheckGroup $_); R = $rank[[string]$_.L]; C = $_ } })
+    $only = [bool]$chkOnly.Checked
+    if ($only) { $rows = @($rows | Where-Object { $_.C.L -in 'warn', 'err' }) }
+    $groups = @(foreach ($g in $order) {
+        $m = @($rows | Where-Object { $_.G -eq $g } | Sort-Object R, I)
+        if ($m.Count) { [pscustomobject]@{ Name = $g; Worst = [math]::Min(2, ($m | Measure-Object R -Minimum).Minimum); Ord = [array]::IndexOf($order, $g); Rows = $m } }
+    })
+    $groups = @($groups | Sort-Object Worst, Ord)
+    $dicas = @($rows | Where-Object { $_.G -eq 'Dicas' } | Sort-Object I)
+    $nRows = [math]::Max(1, $rows.Count - $dicas.Count)
+    $avail = 626 - 8 - $groups.Count * 34 - $(if ($dicas.Count) { 28 + $dicas.Count * 20 } else { 0 })
+    $rh = [int][math]::Max(18, [math]::Min(24, [math]::Floor($avail / $nRows)))
+    $script:ChkY = 8; $view = New-Object Collections.ArrayList
+    $symFont = New-Object Drawing.Font('Segoe UI Symbol', 10, [Drawing.FontStyle]::Bold)
+    $mkHead = {
+        param($title, $role)
+        $h = Mk-Label $chkList $title 16 $script:ChkY 700 18 $role 8.5 $true $script:Dyn; $h.AutoEllipsis = $false
+        Mk-Panel $chkList 16 ($script:ChkY + 20) 770 1 'sep' $script:Dyn | Out-Null
     }
+    foreach ($g in $groups) {
+        $cnt = @{ ok = 0; warn = 0; err = 0; info = 0 }; foreach ($r in $g.Rows) { $cnt[[string]$r.C.L]++ }
+        $parts = @(); if ($cnt.err) { $parts += "$($cnt.err) " + $(if ($cnt.err -eq 1) { 'erro' } else { 'erros' }) }; if ($cnt.warn) { $parts += "$($cnt.warn) " + $(if ($cnt.warn -eq 1) { 'aviso' } else { 'avisos' }) }; if ($cnt.ok) { $parts += "$($cnt.ok) ok" }
+        $role = $(if ($cnt.err) { 'err' } elseif ($cnt.warn) { 'warn' } else { 'muted' })
+        & $mkHead ($g.Name.ToUpper() + '   ·   ' + ($parts -join '  ·  ')) $role
+        $script:ChkY += 28
+        foreach ($r in $g.Rows) {
+            $c = $r.C; [void]$view.Add($c); $y = $script:ChkY
+            $role = switch ($c.L) { 'ok' { 'ok' } 'warn' { 'warn' } 'err' { 'err' } default { 'muted' } }
+            $sym = switch ($c.L) { 'ok' { [string][char]0x2714 } 'warn' { [string][char]0x26A0 } 'err' { [string][char]0x2716 } default { [string][char]0x2139 } }
+            $a = Mk-Label $chkList $sym 16 $y 22 20 $role 10 $true $script:Dyn
+            $b = Mk-Label $chkList $c.T 44 $y 740 20 'text' 9 $false $script:Dyn
+            $a.Font = $symFont; $a.AutoEllipsis = $false
+            $a.TextAlign = 'MiddleCenter'; $b.TextAlign = 'MiddleLeft'; $b.AutoEllipsis = $true
+            $script:Tip0.SetToolTip($b, [string]$c.T)
+            $act = Get-CheckAction $c
+            if ($act) { $b.Width = 636; $ab = Mk-Btn $chkList $act.N 690 ($y - 1) 94 22 'btn' 8 $true $script:Dyn; $ab.Add_Click($act.A) }
+            $script:ChkY += $rh
+        }
+        $script:ChkY += 6
+    }
+    if ($only -and $rows.Count -eq 0) { $ne = Mk-Label $chkList 'Nenhum problema encontrado.' 16 12 500 20 'ok' 10 $true $script:Dyn }
+    if ($dicas.Count) {
+        & $mkHead 'DICAS' 'muted'; $script:ChkY += 28
+        foreach ($r in $dicas) {
+            $c = $r.C; [void]$view.Add($c)
+            $t = [string]$c.T -replace '^Dica:\s*', ''; $t = $t.Substring(0, 1).ToUpper() + $t.Substring(1)
+            $b = Mk-Label $chkList ([string][char]0x2022 + '  ' + $t) 20 $script:ChkY 764 18 'muted' 8.5 $false $script:Dyn; $b.AutoEllipsis = $true
+            $script:Tip0.SetToolTip($b, $t)
+            $script:ChkY += 20
+        }
+    }
+    $script:ChkView = @($view)
     foreach ($c in $script:Dyn) { Apply-Role $c }
-    $lblChkSum.Text = "$($items.Count - $warn - $err) ok · $warn aviso(s) · $err erro(s)"
+    $ok = $items.Count - $warn - $err
+    $lblChkSum.Text = "$ok ok  ·  $warn " + $(if ($warn -eq 1) { 'aviso' } else { 'avisos' }) + "  ·  $err " + $(if ($err -eq 1) { 'erro' } else { 'erros' })
+    $lblChkSum.Font = Get-Font 10 $true
+    $lblChkSum.Tag = $(if ($err -gt 0) { 'err' } elseif ($warn -gt 0) { 'warn' } else { 'ok' }); if ($script:TC) { Apply-Role $lblChkSum }
     $items
 }
 
@@ -1400,24 +2130,27 @@ function Test-PresetActive($key) {
     $any
 }
 function Update-OptTab {
-    $fps = Get-LastFps; $hw = $script:HW
+    $fps = $null; try { $hh = @(Read-Hist | Where-Object { $_.Enough }); if ($hh.Count -gt 0) { $fps = [double]$hh[-1].AvgFps } } catch {}
+    if ($null -eq $fps) { $fps = Get-LastFps }
+    $hw = $script:HW
     $sug = $null
     if ($null -ne $fps) {
         $tg = [double]$script:S.ptarget; $sug = if ($fps -lt $tg * 0.8) { 'max' } elseif ($fps -lt $tg * 1.05) { 'perf' } elseif ($fps -lt $tg * 1.5) { 'balanced' } else { 'quality' }
-        $lblOptInfo.Text = ("Seu último fps médio dentro do jogo foi {0:N1} na {1} ({2} GB). Sugestão: {3}. Escolha um preset, clique em Aplicar e depois em Salvar ou JOGAR; a aba Ajustes manuais mostra cada valor e permite desfazer." -f $fps, $hw.Gpu, $hw.VramGB, $script:PRESETS[$sug].N)
+        $lblOptInfo.Text = ("Média da última sessão: {0:N0} fps. Sugestão: {1}. Clique em um perfil e depois em Salvar." -f $fps, $script:PRESETS[$sug].N)
     } else {
-        $lblOptInfo.Text = "Ainda não há medição de fps (jogue um pouco e volte aqui). Para uma $($hw.Gpu) de $($hw.VramGB) GB, o preset Equilibrado ou Desempenho costuma ser o ponto de partida."
+        $lblOptInfo.Text = "Ainda não há medição de fps. Para a $($hw.Gpu), o perfil Equilibrado é o ponto de partida."
     }
     foreach ($k in $script:PRESETS.Keys) {
         $pr = $script:PRESETS[$k]; $card = $script:OptCards[$k]
         $lines = @(); foreach ($f in $pr.F10.Keys) { $lines += ("{0} = {1}" -f $f, (Tr ([string]$pr.F10[$f]))) }
-        $card.Changes.Text = "Melhora: $($pr.Gain)`r`nCusto: $($pr.Cost)"
-        $script:Tip.SetToolTip($card.Btn, ("O que muda ao aplicar:`r`n" + ($lines -join "`r`n")))
+        $script:Tip.SetToolTip($card.Btn, ("Melhora: $($pr.Gain)`r`nCusto: $($pr.Cost)`r`n`r`nO que muda ao aplicar:`r`n" + ($lines -join "`r`n")))
         $active = Test-PresetActive $k
-        $card.Status.Text = $(if ($active) { ([string][char]0x2714) + ' ativo' } elseif ($k -eq $sug) { 'sugerido' } else { '' })
-        $card.Status.Tag = $(if ($active) { 'ok' } else { 'acc' }); if ($script:TC) { Apply-Role $card.Status }
+        $subs = @{ quality = 'mais nítido'; balanced = 'recomendado'; perf = 'mais fps'; max = 'bem mais fps' }
+        $card.Btn.Text = ($pr.N -replace 'Máximo desempenho', 'Máximo'); $card.Btn.Sub = $(if ($active) { [string][char]0x2714 + ' ativo' } elseif ($k -eq $sug) { 'sugerido' } else { $subs[$k] })
+        $card.Btn.Selected = $active; if ($script:TC) { Style-Btn $card.Btn }
         $card.Btn.Enabled = [bool]$script:Ini
     }
+    if (-not (@($script:PRESETS.Keys | Where-Object { Test-PresetActive $_ }).Count) -and $script:Ini) { $lblOptInfo.Text += ' Perfil atual: personalizado (nenhum dos quatro).' }
     $cpo = Get-CompileProfile $hw.RamGB
     $tips = @(
         ('Compilação de shaders: ' + $cpo.Text),
@@ -1689,12 +2422,13 @@ function Update-PerfTab {
     }
     # limpar sugestoes anteriores
     foreach ($c in @($script:DynS)) { $c.Parent.Controls.Remove($c); $c.Dispose() }; $script:DynS.Clear()
-    if (-not $perf) { $lblScore.Text = '--'; $lblScore.Tag = 'muted'; $lblScoreTxt.Text = 'Sem dados'; $lblScoreSub.Text = 'Jogue uma sessão e volte aqui: o launcher lê o log do Larp (play.log).'; $lblPerfInfo.Text = 'Nenhum log de sessão encontrado.'; $lblMetrics.Text = ''; foreach ($b in $script:PerfBars) { $b[1].Ratio = 0; $b[1].Invalidate(); $b[2].Text = '' }; Apply-Role $lblScore; $lblHist.Text = ''; return }
+    $btnSgAll.Visible = $false; $script:SuggAll = @()
+    if (-not $perf) { $lblScore.Text = '--'; $lblScore.Tag = 'muted'; $lblScoreTxt.Text = 'Sem dados'; $lblScoreSub.Text = 'Jogue uma sessão e volte aqui: o launcher lê o log do Larp (play.log).'; $lblPerfInfo.Text = 'Nenhum log de sessão encontrado.'; $lblMetrics.Text = ''; foreach ($b in $script:PerfBars) { $b[1].Ratio = 0; $b[1].Invalidate(); $b[2].Text = '' }; Apply-Role $lblScore; $lblHist.Text = ''; foreach ($tv in $tvAvg, $tvLow, $tvVram) { $tv.Text = '--'; $tv.Tag = 'text'; if ($script:TC) { Apply-Role $tv } }; foreach ($tm in $tmAvg, $tmLow) { $tm.Text = ''; $tm.Tag = 'muted'; if ($script:TC) { Apply-Role $tm } }; return }
     $lblPerfInfo.Text = $(if ($live) { ([string][char]0x25CF) + " Jogo em execução, monitorando ao vivo ($($perf.N) amostras no mundo). A nota é parcial até o fim da sessão." } else { "Analisando: $src." })
     if (-not $perf.Enough) {
         $lblScore.Text = '--'; $lblScore.Tag = 'muted'; Apply-Role $lblScore; $lblScoreTxt.Text = 'Poucos dados'
         $lblScoreSub.Text = "Só $($perf.N) amostras dentro do mundo. É preciso pelo menos 1 minuto jogando (fora do menu)."
-        $lblMetrics.Text = ''; foreach ($b in $script:PerfBars) { $b[1].Ratio = 0; $b[1].Invalidate(); $b[2].Text = '' }
+        $lblMetrics.Text = ''; foreach ($b in $script:PerfBars) { $b[1].Ratio = 0; $b[1].Invalidate(); $b[2].Text = '' }; foreach ($tv in $tvAvg, $tvLow, $tvVram) { $tv.Text = '--'; $tv.Tag = 'text'; if ($script:TC) { Apply-Role $tv } }; foreach ($tm in $tmAvg, $tmLow) { $tm.Text = ''; $tm.Tag = 'muted'; if ($script:TC) { Apply-Role $tm } }
     } else {
         $lblScore.Text = ('{0:N1}' -f $perf.Score); $lblScore.Tag = $(if ($perf.Score -ge 7.5) { 'ok' } elseif ($perf.Score -ge 4.5) { 'warn' } else { 'err' }); Apply-Role $lblScore
         $lblScoreTxt.Text = $perf.Label; $lblScoreSub.Text = "média $($perf.AvgFps) (meta $($perf.Target))  ·  1% low $($perf.Low1) (meta $($perf.LowTarget))`r`nGPU $($perf.Busy)%"
@@ -1702,40 +2436,51 @@ function Update-PerfTab {
             $pt = $perf.Parts[$i][0]; $mx = $perf.Parts[$i][1]; $r = Clamp ($pt / $mx) 0 1
             $b = $script:PerfBars[$i]; $b[1].Ratio = [math]::Max(0.03, $r)
             $b[1].AccessibleName = $(if ($r -ge 0.75) { 'okfill' } elseif ($r -ge 0.45) { 'warnfill' } else { 'errfill' }); Apply-Role $b[1]
-            $b[2].Text = ('{0:N1}/{1}' -f $pt, $mx)
+            $b[2].Text = $(if ($i -eq 2 -and $perf.VramPeak -le 0) { 'sem dado' } else { '{0:N1}/{1}' -f $pt, $mx })
         }
+        $tvAvg.Text = ('{0:N0}' -f $perf.AvgFps); $tvLow.Text = ('{0:N0}' -f $perf.Low1); $tvVram.Text = $(if ($perf.VramPeak -gt 0) { '{0:P0}' -f $perf.VramPeak } else { '--' })
+        $dA = [double]$perf.AvgFps - [double]$perf.Target; $dL = [double]$perf.Low1 - [double]$perf.LowTarget
+        $tmAvg.Text = $(if ($dA -ge 0) { 'meta ' + $perf.Target + ' · atingida' } else { 'meta ' + $perf.Target + ' · ' + ('{0:N0}' -f [math]::Abs($dA)) + ' abaixo' }); $tmAvg.Tag = $(if ($dA -ge 0) { 'ok' } else { 'warn' })
+        $tmLow.Text = $(if ($dL -ge 0) { 'meta ' + $perf.LowTarget + ' · atingida' } else { 'meta ' + $perf.LowTarget + ' · ' + ('{0:N0}' -f [math]::Abs($dL)) + ' abaixo' }); $tmLow.Tag = $(if ($dL -ge 0) { 'ok' } else { 'warn' })
+        $tvAvg.Tag = $tmAvg.Tag; $tvLow.Tag = $tmLow.Tag
+        foreach ($tc in $tmAvg, $tmLow, $tvAvg, $tvLow) { if ($script:TC) { Apply-Role $tc } }
         $vtxt = if ($perf.VramPeak -gt 0) { ('{0:P0} de {1} MB' -f $perf.VramPeak, $perf.VramBudget) } else { 'sem dado' }
         $lblMetrics.Text = ("média {0} fps  ·  1% low {1} fps  ·  constância {2:P0} das janelas com 1% low ≥ meta  ·  GPU {3}%  ·  VRAM pico {4}  ·  tendência {5:P0}" -f $perf.AvgFps, $perf.Low1, $perf.Frac, $perf.Busy, $vtxt, $perf.Trend)
         # sugestoes
-        $sg = @(Get-Suggestions $perf); $y = 34
+        $sg = @(Get-Suggestions $perf); $y = 60
         $qq = @($sg | Where-Object { $_.Kind -eq 'quality' } | Select-Object -First 2); $pf = @($sg | Where-Object { $_.Kind -ne 'quality' } | Select-Object -First (4 - $qq.Count))
         foreach ($s in (@($pf) + @($qq))) {
-            $t = Mk-Label $sgCard ([string][char]0x2022 + ' ' + $s.Text) 16 $y 690 32 'text' 8.5 $false $script:DynS; $t.AutoEllipsis = $false
+            $t = Mk-Label $sgCard ([string][char]0x2022 + ' ' + $s.Text) 16 $y 380 48 'text' 8.5 $false $script:DynS; $t.AutoEllipsis = $false
             $imp = Get-Impact $s; $itxt = ''; if ($imp[0]) { $itxt = 'Melhora: ' + $imp[0] }; if ($imp[1]) { $itxt += '   ·   Custo: ' + $imp[1] }
-            if ($itxt) { $il = Mk-Label $sgCard $itxt 28 ($y + 31) 678 16 'acc' 8 $true $script:DynS }
+            if ($imp[0]) { $il = Mk-Label $sgCard ('Melhora: ' + $imp[0]) 28 ($y + 48) 440 16 'ok' 8.5 $false $script:DynS; $il.AutoEllipsis = $true }
+            if ($imp[1]) { $il2 = Mk-Label $sgCard ('Custo: ' + $imp[1]) 28 ($y + 64) 440 16 'warn' 8.5 $false $script:DynS; $il2.AutoEllipsis = $true }
             if ($s.Actions.Count -gt 0) {
-                $bt = Mk-Btn $sgCard 'Aplicar' 712 ($y + 10) 76 26 'btn' 8.5 $true $script:DynS
+                $bt = Mk-Btn $sgCard 'Aplicar' 408 ($y + 2) 76 26 'btn' 8.5 $true $script:DynS
                 $acts = $s.Actions; $bt.Add_Click({ param($sn, $ev) Apply-Sugg $script:SuggMap[$sn.Name] }); $script:uid++; $bt.Name = "sg$($script:uid)"
                 if (-not $script:SuggMap) { $script:SuggMap = @{} }; $script:SuggMap[$bt.Name] = $acts
             }
-            $y += 52
+            $y += 94
         }
+        $script:SuggAll = @(foreach ($s in $pf) { @($s.Actions) })
+        $btnSgAll.Visible = (@($pf | Where-Object { $_.Actions.Count -gt 0 }).Count -gt 1)
         foreach ($c in $script:DynS) { Apply-Role $c }
     }
     # historico
     $h = @(Read-Hist); $lines = @(); $prev = $null
     foreach ($e in $h) {
         $arrow = ' '; if ($prev -ne $null -and $e.Score -ne $null) { if ($e.Score -gt $prev + 0.3) { $arrow = [string][char]0x25B2 } elseif ($e.Score -lt $prev - 0.3) { $arrow = [string][char]0x25BC } else { $arrow = '=' } }
-        $txt = if ($e.Enough) { ('nota {0,4:N1} {1}  fps {2,5}  GPU {3,3}%' -f $e.Score, $arrow, $e.AvgFps, $e.Busy) } else { 'poucos dados' }
-        $lines += ('{0}  {1}   upscaler={2} fg={3} budget={4}' -f ([datetime]$e.When).ToString('dd/MM HH:mm'), $txt, $e.Mode, $e.FG, $e.Budget)
+        $mt = if ($e.Enough) { $(if ([double]$e.AvgFps -ge [double]$script:S.ptarget) { [string][char]0x25CF } else { [string][char]0x25CB }) } else { ' ' }
+        $txt = if ($e.Enough) { ('{0,4:N1} {1} {2,3} fps {3}' -f $e.Score, $arrow, [math]::Round([double]$e.AvgFps), $mt) } else { 'poucos dados' }
+        $lines += ('{0}  {1}' -f ([datetime]$e.When).ToString('dd/MM HH:mm'), $txt)
         if ($e.Score -ne $null) { $prev = $e.Score }
     }
-    $lblHist.Text = $(if ($lines.Count) { (@($lines | Select-Object -Last 4) -join "`r`n") } else { 'Ainda sem sessões registradas.' })
+    $sv = @($h | Where-Object { $_.Enough } | Select-Object -Last 12 | ForEach-Object { [double]$_.AvgFps }); $spark.Vals = [double[]]$sv; $spark.Target = [double]$script:S.ptarget; $spark.Invalidate()
+    $lblHist.Text = $(if ($lines.Count) { (@($lines | Select-Object -Last 6) -join "`r`n") + "`r`n`r`n" + [char]0x25CF + ' meta de média atingida   ' + [char]0x25CB + ' abaixo' } else { 'Ainda sem sessões registradas.' })
 }
 function Start-Monitor {
     $st = New-LogState; $st.MinTs = (Get-Date).ToUniversalTime().AddSeconds(-3).ToString('yyyy-MM-ddTHH:mm:ss')
     $script:Live = @{ St = $st; Seen = $false; Start = Get-Date; Path = (Get-PlayLogErr) }
-    $btnPlay.Enabled = $false; $btnPlay.Text = 'JOGANDO...'; $cmbBuild.Enabled = $false
+    $btnPlay.Enabled = $false; $btnPlay.Text = 'JOGANDO...'; $btnPlayTop.Enabled = $false; $btnPlayTop.Text = 'JOGANDO...'; $cmbBuild.Enabled = $false
     if (-not $script:LiveTimer) { $script:LiveTimer = New-Object Windows.Forms.Timer; $script:LiveTimer.Interval = 4000; $script:LiveTimer.Add_Tick({ Monitor-Tick }) }
     $script:LiveTimer.Interval = 1500; $script:LiveTimer.Start(); Show-Tab 'perf'
     if ((Get-CompileProfile $script:HW.RamGB).Available) { Show-LoadScreen }
@@ -1751,7 +2496,7 @@ function Monitor-Tick {
     elseif (-not $L.Seen -and ((Get-Date) - $L.Start).TotalSeconds -gt 180) { Stop-Monitor $false }
 }
 function Stop-Monitor($finished) {
-    $script:LiveTimer.Stop(); $script:Live = $null; $btnPlay.Enabled = $true; $btnPlay.Text = 'JOGAR'; $cmbBuild.Enabled = $true; Close-LoadScreen
+    $script:LiveTimer.Stop(); $script:Live = $null; $btnPlay.Enabled = $true; $btnPlay.Text = 'JOGAR'; $btnPlayTop.Enabled = $true; $btnPlayTop.Text = 'JOGAR'; $cmbBuild.Enabled = $true; Close-LoadScreen
     if ($finished) {
         $t0 = Get-Date; $errf = Get-PlayLogErr
         while ((Test-Path $errf) -and ((Get-Date) - $t0).TotalSeconds -lt 25) { Start-Sleep -Milliseconds 400; [Windows.Forms.Application]::DoEvents() }
@@ -2114,7 +2859,7 @@ function Do-Play {
     try {
         if (-not $script:Cfg.sdlAsked -and (Test-NeedSdl)) {
             $script:Cfg.sdlAsked = $true; Write-Cfg
-            $a0 = [Windows.Forms.MessageBox]::Show('Há um controle conectado que o Larp não enxerga pelo XInput (' + ((Get-PadInfo).Names -join ', ') + ').' + [Environment]::NewLine + [Environment]::NewLine + 'Quer instalar o SDL3 (biblioteca oficial de controles) agora? Também dá para fazer depois, na aba Verificações.', 'Suporte a controle', 'YesNo', 'Question')
+            $a0 = [Windows.Forms.MessageBox]::Show('Há um controle conectado que o Larp não enxerga pelo XInput (' + ((Get-PadInfo).Names -join ', ') + ').' + [Environment]::NewLine + [Environment]::NewLine + 'Quer instalar o SDL3 (biblioteca oficial de controles) agora? Também dá para fazer depois, na aba Diagnóstico.', 'Suporte a controle', 'YesNo', 'Question')
             if ($a0 -eq 'Yes') { try { [void](Install-Sdl3 $null -Silent) } catch { [void][Windows.Forms.MessageBox]::Show('Falha ao instalar o SDL3: ' + $_.Exception.Message, 'Tommy Laucher', 'OK', 'Warning') } }
         }
     } catch {}
@@ -2144,7 +2889,7 @@ function Refresh-BuildCombo {
     $cmbBuild.SelectedIndex = $idx
     $script:inSync = $false
     $ab = Get-ActiveBuild; $i = Get-BuildInfo $here
-    $lblBuildName.Text = $ab.name
+    $lblBuildName.Text = $ab.name; $lblTopPort.Text = $ab.name + '  ·  ' + $(if ($i.Exists) { $i.Kind + ' ' + $i.Version } else { 'pasta não encontrada' })
     $lblBuildKind.Text = $(if ($i.Exists) { "Larp $($i.Kind) · $($i.Version)`r`nCanal: " + $i.Channel } else { 'Pasta sem larp.exe' })
 }
 function Set-BMsg($role, $text) { $lblBMsg.Tag = $role; $lblBMsg.Text = $text; if ($script:TC) { Apply-Role $lblBMsg } }
@@ -2159,7 +2904,7 @@ function Switch-Build($id) {
     $nb = @($script:Builds.Items | Where-Object { $_.id -eq $id })[0]
     if (-not $nb) { return }
     if (Get-Process larp -ErrorAction SilentlyContinue) { [void][Windows.Forms.MessageBox]::Show('Feche o jogo antes de trocar de port.', 'Tommy Laucher', 'OK', 'Warning'); Refresh-BuildCombo; return }
-    if (-not (Test-Path (Join-Path $nb.dir 'bin\larp.exe'))) { [void][Windows.Forms.MessageBox]::Show("Não encontrei bin\larp.exe em:`r`n$($nb.dir)`r`n`r`nCorrija a pasta na aba Ports e builds.", 'Tommy Laucher', 'OK', 'Warning'); Refresh-BuildCombo; return }
+    if (-not (Test-Path (Join-Path $nb.dir 'bin\larp.exe'))) { [void][Windows.Forms.MessageBox]::Show("Não encontrei bin\larp.exe em:`r`n$($nb.dir)`r`n`r`nCorrija a pasta na aba Instalações.", 'Tommy Laucher', 'OK', 'Warning'); Refresh-BuildCombo; return }
     $script:Builds.Active = $id; Write-Builds
     try { if ($nb.game) { [IO.File]::WriteAllText((Join-Path $nb.dir 'game-dir.txt'), $nb.game, (New-Object Text.UTF8Encoding $false)) } } catch {}
     try { [IO.File]::WriteAllText($ldf, $nb.dir, (New-Object Text.UTF8Encoding $false)) } catch {}
@@ -2204,6 +2949,8 @@ function Fill-BuildForm {
     $txtBDir.Text = $(if ($b) { $b.dir } else { '' }); $txtBGame.Text = $(if ($b) { $b.game } else { Get-GameDir }); $txtBLog.Text = $(if ($b) { $b.log } else { '' })
     $btnBDel.Enabled = ([bool]$b -and @($script:Builds.Items).Count -gt 1)
     $btnBUse.Enabled = ([bool]$b -and $b.id -ne $script:Builds.Active)
+    $btnBUse.Text = $(if ($b -and $b.id -eq $script:Builds.Active) { 'Este port já está em uso' } else { 'Usar este port' })
+    Set-BAdv ($isNew -or ($b -and [bool]$b.log))
     $btnBOpen.Enabled = [bool]$b
     Set-BMsg 'muted' ''
     Update-BuildInfo
@@ -2232,7 +2979,7 @@ function Save-BuildForm {
         [void][Windows.Forms.MessageBox]::Show('O port em uso foi alterado. O launcher será reaberto para usar os novos dados.', 'Tommy Laucher', 'OK', 'Information')
         Restart-Launcher; return
     }
-    Refresh-BuildCombo; Rebuild-BuildList; Fill-BuildForm; $lblPath.Text = Get-GameDir
+    Refresh-BuildCombo; Rebuild-BuildList; Fill-BuildForm; $lblPath.Text = Get-GameDir; $lblBldVal.Text = Get-GameDir
     Set-BMsg 'ok' ('Port salvo. Escolha-o ao lado do JOGAR ou clique em "Usar este port".')
 }
 function Test-BuildLink {
@@ -2272,7 +3019,7 @@ function Get-Sources {
     AddSrc $g1 'bin\launch.ps1' (Join-Path $here 'bin\launch.ps1') 'Script oficial que abre o jogo; o Tommy Laucher grava as opções e o chama.'
     if ($kind -eq 'NVIDIA') { AddSrc $g1 'bin\dlss' (Join-Path $here 'bin\dlss') 'Verificação do pacote FULL (DLSS).' 'dir'; AddSrc $g1 'bin\streamline' (Join-Path $here 'bin\streamline') 'Necessário para Frame Generation na NVIDIA.' 'dir' }
     else { AddSrc $g1 'bin\fsr' (Join-Path $here 'bin\fsr') 'Verificação do pacote FULL (FSR + frame generation da AMD).' 'dir' }
-    AddSrc $g1 'bin\SDL3.dll' (Join-Path $here 'bin\SDL3.dll') 'Suporte a controles PlayStation e outros fora do XInput (instalado pela aba Verificações).'
+    AddSrc $g1 'bin\SDL3.dll' (Join-Path $here 'bin\SDL3.dll') 'Suporte a controles PlayStation e outros fora do XInput (instalado pela aba Diagnóstico).'
     AddSrc $g1 'options.ini' (Join-Path $here 'options.ini') 'Taxa de quadros, stream budget e versão do FSR frame generation (lê e grava).'
     $si = if ($script:SetIniPath) { $script:SetIniPath } else { Join-Path $here 'data\<jogo>\settings.ini' }
     AddSrc $g1 ($si.Replace($here + '\', '')) $si 'Opções do menu F10 do jogo: upscaler, nitidez, geração de quadros... (lê e grava, com backup).'
@@ -2383,10 +3130,12 @@ function Update-FolderChecks($dir) {
     $btnContinue.Enabled = ($dir -and -not $hasErr)
 }
 function Show-Screen($name) {
+    $form.SuspendLayout()
     $scrFolder.Visible = ($name -eq 'folder'); $scrMain.Visible = ($name -eq 'main')
-    $root.Cx = 530; $root.Vice = $false; $root.Print = $script:isVice; $root.PrintAlpha = $(if ($name -eq 'folder') { if ($script:Cfg.theme -eq 'dark') { 105 } else { 120 } } else { if ($script:Cfg.theme -eq 'dark') { 58 } else { 78 } }); $root.Invalidate()
+    $root.Cx = 530; $root.Vice = $false; $root.Print = $false; $root.PrintAlpha = $(if ($name -eq 'folder') { if ($script:Cfg.theme -eq 'dark') { 105 } else { 120 } } else { if ($script:Cfg.theme -eq 'dark') { 16 } else { 34 } }); $root.Invalidate()
     if ($name -eq 'folder') { $txtPath.Text = Get-GameDir; Update-FolderChecks $txtPath.Text }
-    if ($name -eq 'main') { $lblPath.Text = Get-GameDir }
+    if ($name -eq 'main') { $lblPath.Text = Get-GameDir; $lblBldVal.Text = Get-GameDir }
+    $form.ResumeLayout($true); $form.Invalidate($true); $form.Update()
 }
 
 # ---------- eventos ----------
@@ -2403,16 +3152,28 @@ $btnContinue.Add_Click({
         Update-RecTab; Show-Screen 'main'; Show-Tab 'rec'
     })
 $btnChange.Add_Click({ Show-Screen 'folder' })
-$btnDetect.Add_Click({ Do-Detect $false })
+$btnDetect.Add_Click({ $script:PadTxt = $null; Do-Detect $false })
 $btnApply.Add_Click({ Apply-Rec; Show-Msg 'Valores recomendados aplicados' })
 $btnSave.Add_Click({ [void](Save-All) })
-$btnPlay.Add_Click({ Do-Play })
+$btnPlay.Add_Click({ Do-Play }); $btnPlayTop.Add_Click({ Do-Play })
 $chkBackup.Add_CheckedChanged({ $script:S.backup = $chkBackup.Checked })
 $numBud.Add_ValueChanged({ if (-not $script:inSync) { $script:S.budget = [int]$numBud.Value; $script:S.bdef = $false; Sync-Basic; Set-Status } })
 $chkBud.Add_CheckedChanged({ if (-not $script:inSync) { $script:S.bdef = $chkBud.Checked; Sync-Basic; Set-Status } })
 $txtFilter.Add_TextChanged({ if ($script:S.sub -ne 'basic' -and $script:F10Items[$script:S.sub].Count -gt 0) { Layout-F10 $script:S.sub } })
 $script:firstRun = $firstRun
 
+$btnChkRe.Add_Click({ $script:PadTxt = $null; [void](Update-Checks) })
+$chkOnly.Add_CheckedChanged({ [void](Update-Checks) })
+$btnChkCopy.Add_Click({
+    try {
+        $lines = @('Tommy Laucher - relatório de diagnóstico (' + (Get-Date -Format 'dd/MM/yyyy HH:mm') + ')', $lblChkSum.Text, '')
+        foreach ($c in @($script:ChkView)) { $lines += ('[' + ([string]$c.L).ToUpper() + '] ' + $c.T) }
+        [Windows.Forms.Clipboard]::SetText(($lines -join "`r`n"))
+        $lblChkSum.Text = $lblChkSum.Text + '   ·   relatório copiado'
+    } catch { [void][Windows.Forms.MessageBox]::Show('Não consegui copiar: ' + $_.Exception.Message, 'Tommy Laucher', 'OK', 'Warning') }
+})
+foreach ($k in @($chipBtns.Keys)) { $chipBtns[$k].Add_Click({ param($s, $e) Set-F10Chip ($s.AccessibleName -replace '^chip:', ''); Layout-F10 $script:S.sub }) }
+$btnFRestore.Add_Click({ Restore-F10All })
 # ======================= Inicio =======================
 Update-RecTab
 if ($ShotSub -eq 'src') { $script:BSubSel = 'src' }
@@ -2439,11 +3200,12 @@ if ($shot) {
             [Windows.Forms.Application]::DoEvents()
             Set-Content ($Screenshot + '.upd.txt') ("vis=$($pnlUpd.Visible) bounds=$($pnlUpd.Bounds) z=$($form.Controls.GetChildIndex($pnlUpd)) shotscreen=[$ShotScreen] upd=$($null -ne $script:Upd)")
             $pnlUpd.Refresh(); $form.Refresh(); [Windows.Forms.Application]::DoEvents()
-            if ($ShotScreen -eq 'load') { $b2 = New-Object Drawing.Bitmap(1060, 794); $pnlLoad.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 794))); $b2.Save($Screenshot); $form.Close(); return }
-            if ($ShotScreen -eq 'update') { $b2 = New-Object Drawing.Bitmap(1060, 794); $pnlUpd.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 794))); $b2.Save($Screenshot); $form.Close(); return }
+            if ($ShotScreen -eq 'load') { $b2 = New-Object Drawing.Bitmap(1060, 858); $pnlLoad.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 858))); $b2.Save($Screenshot); $form.Close(); return }
+            if ($ShotScreen -eq 'update') { $b2 = New-Object Drawing.Bitmap(1060, 858); $pnlUpd.DrawToBitmap($b2, (New-Object Drawing.Rectangle(0, 0, 1060, 858))); $b2.Save($Screenshot); $form.Close(); return }
             $r = $form.Bounds
             $bmp = New-Object Drawing.Bitmap($r.Width, $r.Height)
-            $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $r.Width, $r.Height)))
+            if ($env:LARP_SHOTREAL) { $form.TopMost = $true; $form.Activate(); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 600; [Windows.Forms.Application]::DoEvents(); $gg = [Drawing.Graphics]::FromImage($bmp); $gg.CopyFromScreen($r.Location, [Drawing.Point]::Empty, $r.Size); $gg.Dispose() }
+            else { $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $r.Width, $r.Height))) }
             $bmp.Save($Screenshot)
             if ($script:F10Rows.img.Count) { ($script:F10Rows.img.GetEnumerator() | ForEach-Object { "$($_.Key)=[$($_.Value.Combo.Text)] items=$($_.Value.Combo.Items.Count)" }) | Set-Content ($Screenshot + '.txt') }
             $form.Close()
