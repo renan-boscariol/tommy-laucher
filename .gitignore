@@ -12,3 +12,7 @@ builds.json
 
 # executavel gerado por toolsuild-exe.cmd (distribua pelas Releases do GitHub)
 *.exe
+
+# apoio de desenvolvimento (gerador do icone e a imagem 256 px dele): fica local, nao e necessario para usar
+tools/make-icon.ps1
+assets/tommy-laucher-256.png
