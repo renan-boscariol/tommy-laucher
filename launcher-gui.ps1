@@ -1247,6 +1247,7 @@ $chkCard = Mk-Card $fCard 28 214 564 108 'cardctl' $script:Reg 8
 $chkLbls = @()
 foreach ($i in 0..2) { $chkLbls += , @((Mk-Label $chkCard '' 14 (10 + $i * 30) 22 24 'ok' 10 $true), (Mk-Label $chkCard '' 40 (10 + $i * 30) 510 24 'text' 9.5)) }
 $btnContinue = Mk-Btn $fCard 'Continuar' 402 340 190 46 'btnacc' 11
+$btnFolderBack = Mk-Btn $fCard 'Voltar' 204 340 190 46 'btn' 11; $btnFolderBack.Visible = $false
 $fArt = New-Object LxBg; $fArt.SetBounds(220, 120, 620, 140); $scrFolder.Controls.Add($fArt); Reg $fArt 'fart' | Out-Null
 $fArt.Region = New-Object Drawing.Region([LxUtil]::Round((New-Object Drawing.Rectangle(0, 0, 620, 140)), 18))
 
@@ -3154,7 +3155,7 @@ function Show-Screen($name) {
     $form.SuspendLayout()
     $scrFolder.Visible = ($name -eq 'folder'); $scrMain.Visible = ($name -eq 'main')
     $root.Cx = 530; $root.Vice = $false; $root.Print = $false; $root.PrintAlpha = $(if ($name -eq 'folder') { if ($script:Cfg.theme -eq 'dark') { 105 } else { 120 } } else { if ($script:Cfg.theme -eq 'dark') { 16 } else { 34 } }); $root.Invalidate()
-    if ($name -eq 'folder') { $txtPath.Text = Get-GameDir; Update-FolderChecks $txtPath.Text }
+    if ($name -eq 'folder') { $txtPath.Text = Get-GameDir; Update-FolderChecks $txtPath.Text; $btnFolderBack.Visible = ((-not $script:firstRun) -and (Test-Path (Join-Path (Get-GameDir) 'game_scarlett_master.exe'))) }
     if ($name -eq 'main') { $lblPath.Text = Get-GameDir; $lblBldVal.Text = Get-GameDir }
     $form.ResumeLayout($true); $form.Invalidate($true); $form.Update()
 }
@@ -3165,6 +3166,7 @@ $btnBrowse.Add_Click({
         $cur = $txtPath.Text; if ($cur -and (Test-Path $cur)) { $d.SelectedPath = $cur }
         if ($d.ShowDialog() -eq 'OK') { $txtPath.Text = $d.SelectedPath; Update-FolderChecks $d.SelectedPath }
     })
+$btnFolderBack.Add_Click({ Show-Screen 'main' })
 $btnContinue.Add_Click({
         [IO.File]::WriteAllText($gameFile, $txtPath.Text, (New-Object Text.UTF8Encoding $false))
         try { $ae = Get-ActiveBuild; if ($ae) { $ae.game = $txtPath.Text; Write-Builds } } catch {}
