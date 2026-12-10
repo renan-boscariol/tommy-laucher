@@ -1,6 +1,6 @@
 # Tommy Laucher
 
-Launcher gráfico para Windows (builds AMD e NVIDIA). Ele fica ao lado da pasta do programa, detecta o hardware, sugere e grava as configurações, avalia o desempenho a partir do log e pode atualizar o programa pelas releases oficiais.
+Launcher gráfico para Windows (builds AMD e NVIDIA). Há também uma [versão para Linux](#versão-para-linux) (experimental, não testada). Ele fica ao lado da pasta do programa, detecta o hardware, sugere e grava as configurações, avalia o desempenho a partir do log e pode atualizar o programa pelas releases oficiais.
 
 > Projeto independente. Este repositório **não contém** o programa nem arquivos do jogo.
 
@@ -66,7 +66,14 @@ O `Tommy Laucher.exe` é só um iniciador pequeno: ele abre o `launcher-gui.ps1`
 - Mantenha o `.exe` na mesma pasta do `launcher-gui.ps1` e da pasta `assets\`.
 - O `.exe` não é versionado no repositório; para distribuir, anexe-o a uma Release do GitHub.
 - O arquivo **não tem assinatura digital** (Authenticode), então o Windows SmartScreen pode avisar na primeira execução. Os dados de autoria (produto, empresa e copyright) estão gravados nas propriedades do arquivo.
-- O `.exe` é só do Windows. Para Linux, veja [`linux/`](linux/README.md) (scripts Python, sem binário).
+- O `.exe` é só do Windows. Para Linux, veja a seção abaixo.
+
+## Versão para Linux
+
+Versão **experimental e não testada em máquina Linux**: a lógica tem testes automáticos e a janela abre, mas a execução real do jogo ainda não foi verificada. É um launcher em Python/Tkinter, sem binário, que abre o programa pelo Proton ou pelo Wine, edita o `options.ini`, faz diagnóstico e lê o log. Não tem ainda o menu F10, a nota de desempenho, a atualização automática nem os temas.
+
+- Download: pacote `tommy-laucher-linux-*.tar.gz` na [release v1.1.0](https://github.com/Tommy-Vice/tommy-laucher/releases/tag/v1.1.0) (pré-lançamento), ou a pasta [`linux/`](linux/) deste repositório.
+- Requisitos, uso e limitações: [`linux/README.md`](linux/README.md).
 
 ## Segurança e dados
 - Saves, cache, `data\`, `options.ini` e `game-dir.txt` não são sobrescritos na atualização.
