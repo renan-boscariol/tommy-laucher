@@ -29,15 +29,36 @@ Launcher gráfico para Windows (builds AMD e NVIDIA). Ele fica ao lado da pasta 
 `JOGAR-console.cmd` abre uma versão em texto que só verifica o ambiente e abre o jogo.
 
 ## O que ele faz
-- **Hardware e recomendação:** identifica GPU (NVIDIA/AMD), VRAM, RAM e CPU e sugere modo, fps, `stream_budget` e opções do menu F10.
-- **Ajustes manuais:** edita o `options.ini` e as opções do menu F10 no `settings.ini`, com backup antes de gravar.
-- **Otimizar:** presets de desempenho (Qualidade, Equilibrado, Desempenho, Máximo desempenho).
-- **Desempenho:** lê o log (ao vivo e depois da sessão), calcula uma nota de 0 a 10 por média e 1% low contra metas ajustáveis e mostra sugestões; mantém um histórico das sessões.
+O launcher tem cinco abas na lateral e, ao lado do **JOGAR**, a escolha do port e o botão **Salvar alterações**.
+
+**Início**
+- Identifica GPU (NVIDIA/AMD), VRAM, RAM, CPU, driver e controle, e resume se o PC está pronto para jogar. Os chips de status e o botão "Resolver avisos" levam direto ao Diagnóstico.
+- Quatro perfis de qualidade (Qualidade, Equilibrado, Desempenho, Máximo desempenho), com sugestão baseada na última sessão e marcação do perfil ativo.
+- Cartão da última sessão: nota de 0 a 10 e se a média e o 1% low atingiram as metas.
+
+**Gráficos**
+- **Básico:** modo de console, fps, `stream_budget`, ícones dos botões e ajustes específicos da GPU (versão do FSR frame generation na AMD; perfil `nv-profile` e perfil de shaders na NVIDIA). Mostra o estado detectado (placa, driver, FSR/DLSS no pacote, controle) e a configuração efetiva que será gravada.
+- **Jogo (F10)** e **Avançado:** as opções do menu F10 e as demais do `settings.ini`, com descrições em português. Têm busca com contador, filtros (Todos, Alterados, Não testados), destaque das opções diferentes do recomendado, "Restaurar tudo ao recomendado" e uma estimativa do impacto de cada opção no fps (feita pelo nome da opção, não medida).
+- O `options.ini` e o `settings.ini` são gravados com backup antes.
+
+**Desempenho**
+- Lê o log (ao vivo e depois da sessão) e calcula uma nota de 0 a 10 por média e 1% low contra metas ajustáveis, com a memória de vídeo, os shaders e as falhas entrando na nota.
+- Mostra se cada meta foi atingida e dá sugestões com o que melhora e o que custa; cada uma pode ser aplicada, ou todas as de fps e estabilidade de uma vez.
+- Mantém o histórico das sessões, com um gráfico de fps contra a meta.
+
+**Diagnóstico**
+- Verificações agrupadas por categoria (Jogo, Hardware, Controle, Sessão e Dicas), com erros e avisos primeiro: arquivos do jogo, hash do executável, FSR/DLSS, `stream_budget`, save, cache, último log e controle (XInput).
+- Itens com problema têm um botão de ação (por exemplo instalar o SDL3, atualizar ou trocar a pasta), além do filtro "Só problemas", de "Reverificar" e de "Copiar relatório".
+
+**Instalações**
+- Cadastre vários pares **port + build** (port = pasta do programa, com o link dos releases do GitHub; build = pasta do jogo instalado; mais um log opcional) em `builds.json` e escolha qual executar ao lado do JOGAR. A atualização, o log e o histórico passam a ser os daquele port. O tipo da build (AMD/NVIDIA, versão, canal) é detectado pelo `BUILD.txt` e por `bin\fsr`/`bin\dlss`.
+- Link dos releases e log ficam em "Avançado", recolhido por padrão.
+- "Fontes da análise" mostra de quais arquivos, links e dados do Windows saem as verificações e a nota.
+
+**Outros recursos**
 - **Carregamento:** tela com etapas e barra para a compilação de pipelines/shaders (a partir de 12 GB de RAM), com perfil de compilação por quantidade de RAM.
 - **Atualização:** consulta as releases, baixa o pacote UPDATE, confere o SHA-256, faz backup dos arquivos substituídos e aplica.
-- **Verificações:** arquivos do jogo, hash do executável, FSR/DLSS, save, cache, último log e controle (XInput).
-- **Builds e fontes:** cadastre vários pares **port + build** (port = pasta do programa, com o link dos releases do GitHub; build = pasta do jogo instalado; mais um log opcional) em `builds.json`, escolha qual executar ao lado do JOGAR (a atualização, o log e o histórico passam a ser os daquele port) e veja, em "Fontes da análise", de quais arquivos, links e dados do Windows saem as verificações e a nota. O tipo da build (AMD/NVIDIA, versão, canal) é detectado pelo `BUILD.txt` e por `bin\fsr`/`bin\dlss`.
-- **Tema:** visual próprio em turquesa com estampa de palmeiras, nos modos claro e escuro (arte do ícone e da estampa originais).
+- **Tema:** visual próprio em turquesa com estampa de palmeiras, nos modos claro e escuro e com três paletas (arte do ícone e da estampa originais).
 
 ## Segurança e dados
 - Saves, cache, `data\`, `options.ini` e `game-dir.txt` não são sobrescritos na atualização.
