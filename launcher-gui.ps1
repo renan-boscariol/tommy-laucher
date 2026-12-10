@@ -1,4 +1,5 @@
 ﻿# Tommy Laucher (grafico): detecta o hardware (NVIDIA/AMD), sugere a configuração, deixa ajustar o launcher e o menu F10 do jogo, e abre o jogo.
+# Tommy Laucher - Copyright (c) 2026 TOMMY-LAUCHER DEV - Licenca MIT (arquivo LICENSE)
 # Abra pelo JOGAR.cmd.   Teste: -Screenshot <arquivo.png> [-ShotScreen folder|main] [-ShotTab rec|manual|check] [-ShotSub basic|img|adv] [-ShotPal tommy|azul|menta] [-ShotTheme dark|light] [-FakeGpu amd8|amd12|nv16|nv12]
 param([string]$Screenshot, [string]$ShotScreen, [string]$ShotTab, [string]$ShotSub, [string]$ShotPal, [string]$ShotTheme, [string]$FakeGpu)
 $ErrorActionPreference = 'Stop'

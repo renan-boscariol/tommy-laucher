@@ -9,3 +9,6 @@ _*.png
 *.lnk
 
 builds.json
+
+# executavel gerado por toolsuild-exe.cmd (distribua pelas Releases do GitHub)
+*.exe

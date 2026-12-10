@@ -23,7 +23,7 @@ Launcher gráfico para Windows (builds AMD e NVIDIA). Ele fica ao lado da pasta 
 
 ## Como usar
 1. Coloque esta pasta ao lado da pasta do programa. Se ele estiver em outro lugar, informe o caminho dele ao launcher.
-2. Abra o `Tommy Laucher.lnk` (atalho com o ícone; recrie-o se mover a pasta) ou o `JOGAR.cmd`.
+2. Abra o `Tommy Laucher.exe` (veja "Executável" abaixo), o `Tommy Laucher.lnk` (atalho com o ícone; recrie-o se mover a pasta) ou o `JOGAR.cmd`.
 3. Na primeira vez, informe a pasta do jogo instalado.
 
 `JOGAR-console.cmd` abre uma versão em texto que só verifica o ambiente e abre o jogo.
@@ -60,6 +60,14 @@ O launcher tem cinco abas na lateral e, ao lado do **JOGAR**, a escolha do port 
 - **Atualização:** consulta as releases, baixa o pacote UPDATE, confere o SHA-256, faz backup dos arquivos substituídos e aplica.
 - **Tema:** visual próprio em turquesa com estampa de palmeiras, nos modos claro e escuro e com três paletas (arte do ícone e da estampa originais).
 
+## Executável
+O `Tommy Laucher.exe` é só um iniciador pequeno: ele abre o `launcher-gui.ps1` que fica **ao lado dele**, sem janela de console, e avisa se o launcher fechar com erro ao abrir. O programa continua sendo o script, em texto, e pode ser editado normalmente.
+- Para gerar o `.exe`, dê duplo clique em `toolsuild-exe.cmd`. Ele usa o compilador C# que já vem no Windows (.NET Framework 4), sem instalar nada.
+- Mantenha o `.exe` na mesma pasta do `launcher-gui.ps1` e da pasta `assets\`.
+- O `.exe` não é versionado no repositório; para distribuir, anexe-o a uma Release do GitHub.
+- O arquivo **não tem assinatura digital** (Authenticode), então o Windows SmartScreen pode avisar na primeira execução. Os dados de autoria (produto, empresa e copyright) estão gravados nas propriedades do arquivo.
+- Funciona só no Windows. Não há versão para Linux.
+
 ## Segurança e dados
 - Saves, cache, `data\`, `options.ini` e `game-dir.txt` não são sobrescritos na atualização.
 - Backups ficam em `backups\` (não versionado). Sessões analisadas ficam em `sessions\` (uma subpasta por build extra; não versionado). `builds.json` guarda caminhos locais e também não é versionado.
@@ -67,3 +75,6 @@ O launcher tem cinco abas na lateral e, ao lado do **JOGAR**, a escolha do port 
 
 ## Estado do projeto
 Em desenvolvimento. Parte NVIDIA (`nv-profile`, variáveis de shader) foi implementada sem teste em hardware NVIDIA. Os valores dos perfis de compilação por RAM são estimativas.
+
+## Licença e autoria
+Copyright (c) 2026 **TOMMY-LAUCHER DEV**. Distribuído sob a [licença MIT](LICENSE): você pode usar, copiar, alterar e redistribuir, mantendo o aviso de copyright e a licença. O software é fornecido "como está", sem garantias.

@@ -1,4 +1,5 @@
 ﻿# Launcher com verificacoes antes de abrir o jogo (LarpCity AMD).
+# Tommy Laucher - Copyright (c) 2026 TOMMY-LAUCHER DEV - Licenca MIT (arquivo LICENSE)
 # Uso: JOGAR.cmd            -> verifica, faz backup do save e pergunta Series S / X
 #      JOGAR.cmd -CheckOnly -> so verifica, nao abre o jogo
 param([switch]$CheckOnly, [ValidateSet('ask','S','X')][string]$Mode = 'ask', [switch]$NoBackup)
